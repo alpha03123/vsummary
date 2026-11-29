@@ -271,3 +271,26 @@ def test_save_video_courseware_reextract_keeps_identical_slide_blobs(tmp_path: P
     ws.save_video_courseware("s1", "v1", deck=deck, slide_files=[slide_a, slide_c])
     assert not (tmp_path / "blobs" / "objects" / old_b_key).exists()
     assert (tmp_path / "blobs" / "objects" / first_keys[0]).is_file()
+
+
+def test_keyframe_scan_uses_discard_nokey_and_caps_rate_to_1fps(tmp_path: Path, monkeypatch) -> None:
+    """Keyframe fast scan must discard non-key packets at demuxer level (for AV1/libdav1d) and cap to <= 1 fps."""
+    from backend.video_summary.infrastructure import courseware_extractor as ce
+
+    captured_cmd: list[str] = []
+
+    def fake_run(command, **kwargs):
+        captured_cmd.extend(command)
+        return type("Proc", (), {"returncode": 0, "stderr": ""})()
+
+    monkeypatch.setattr(ce.subprocess, "run", fake_run)
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    assert ce._extract_keyframe_samples_via_ffmpeg(tmp_path / "sample.mp4", raw_dir) == []
+    assert "-discard" in captured_cmd
+    assert captured_cmd[captured_cmd.index("-discard") + 1] == "nokey"
+    assert "-skip_frame" not in captured_cmd
+    vf_value = captured_cmd[captured_cmd.index("-vf") + 1]
+    assert "eq(pict_type,I)" in vf_value
+    assert "gte(t-prev_selected_t,1.0)" in vf_value
+

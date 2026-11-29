@@ -1,7 +1,7 @@
 """基于 FFmpeg + Pillow 的两阶段低开销视频课件（PPT / 板书页）提取器。
 
 阶段 1（快扫）：
-- 优先使用 `-skip_frame nokey`（仅解码 I 帧）+ 320px 缩略图 + `showinfo` 流式扫描；
+- 优先使用 `-discard nokey`（解复用层直接丢弃非关键帧，兼容 H.264 / HEVC / AV1）+ 最多每秒 1 帧限流 + 320px 缩略图 + `showinfo` 流式扫描；
 - 若关键帧过少（例如短视频或长 GOP 视频），自动回退为单进程低帧率采样；
 - 采用 4x4 网格分块像素差 + 梯度（边缘）差，自动忽略变化最大的 2 个角落/局部块（抑制画中画老师人像干扰）；
 - 按换页跳变点切分出每页区间 `[start_t, end_t]`，默认选取 `end_t` 前最后一个稳定帧作为 `capture_t`（保留最完整板书/动画终点）；
@@ -282,6 +282,9 @@ class FfmpegCoursewareExtractor:
 
 
 def _extract_keyframe_samples_via_ffmpeg(video_path: Path, raw_dir: Path) -> list[_SampleFrame]:
+    # Use demuxer-level `-discard nokey` instead of decoder-level `-skip_frame nokey`:
+    # FFmpeg's libdav1d AV1 decoder ignores `-skip_frame nokey` and decodes every frame.
+    # Also enforce `select` for I-frames at <= 1 fps as a safety cap for all-intra or odd streams.
     command = [
         "ffmpeg",
         "-v",
@@ -290,12 +293,12 @@ def _extract_keyframe_samples_via_ffmpeg(video_path: Path, raw_dir: Path) -> lis
         "-y",
         "-threads",
         "1",
-        "-skip_frame",
+        "-discard",
         "nokey",
         "-i",
         str(video_path),
         "-vf",
-        "scale=320:-2,showinfo",
+        "select='eq(pict_type,I)*if(isnan(prev_selected_t),1,gte(t-prev_selected_t,1.0))',scale=320:-2,showinfo",
         "-vsync",
         "vfr",
         "-q:v",
