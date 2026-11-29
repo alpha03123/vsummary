@@ -110,6 +110,7 @@ def build_video_summary_runtime(
         reserved_output_tokens=settings.agent_context.reserved_output_tokens,
         direct_summary_threshold_ratio=settings.agent_context.direct_summary_threshold_ratio,
         summary_chunk_concurrency=settings.generation.summary_chunk_concurrency,
+        summary_temperature=settings.generation.summary_temperature,
     )
     return VideoSummaryRuntime(
         transcriber=transcriber,

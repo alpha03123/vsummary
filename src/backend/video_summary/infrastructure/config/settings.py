@@ -137,6 +137,8 @@ DEFAULT_AGENT_RETRIEVAL_MAX_HITS = 5
 DEFAULT_AGENT_RETRIEVAL_RERANK_ENABLED = True
 DEFAULT_VIDEO_GENERATION_CONCURRENCY = 1
 DEFAULT_SUMMARY_CHUNK_CONCURRENCY = 1
+DEFAULT_SUMMARY_TEMPERATURE = 0.2
+MAX_SUMMARY_TEMPERATURE = 2.0
 DEFAULT_CHAPTER_VISUAL_MODE = "screenshots"
 DEFAULT_MAX_VISUAL_INPUT_IMAGES = 10
 DEFAULT_NOTE_VISUAL_MODE = "off"
@@ -355,6 +357,7 @@ class GenerationConcurrencySettings:
     note_max_images: int
     note_image_min_gap_seconds: float
     auto_generate_artifacts: tuple[str, ...]
+    summary_temperature: float = DEFAULT_SUMMARY_TEMPERATURE
 
 
 @dataclass(frozen=True)
@@ -635,6 +638,11 @@ def load_settings(config_path: Path, root_dir: Path) -> AppSettings:
             generation_payload.get("summary_chunk_concurrency"),
             default=DEFAULT_SUMMARY_CHUNK_CONCURRENCY,
             field_name="generation.summary_chunk_concurrency",
+        ),
+        summary_temperature=_normalize_temperature(
+            generation_payload.get("summary_temperature"),
+            default=DEFAULT_SUMMARY_TEMPERATURE,
+            field_name="generation.summary_temperature",
         ),
         chapter_visual_mode=_normalize_choice(
             generation_payload.get("chapter_visual_mode"),
@@ -1324,6 +1332,7 @@ def _render_settings_toml(settings: AppSettings) -> str:
         "[generation]",
         f"video_generation_concurrency = {settings.generation.video_generation_concurrency}",
         f"summary_chunk_concurrency = {settings.generation.summary_chunk_concurrency}",
+        f"summary_temperature = {settings.generation.summary_temperature}",
         f'chapter_visual_mode = "{settings.generation.chapter_visual_mode}"',
         f"max_visual_input_images = {settings.generation.max_visual_input_images}",
         f'note_visual_mode = "{settings.generation.note_visual_mode}"',
@@ -1415,6 +1424,19 @@ def _normalize_non_negative_float(value: object, *, default: float, field_name: 
         if math.isfinite(normalized) and normalized >= 0:
             return normalized
     raise ValueError(f"{field_name} 必须是大于等于 0 的数字。")
+
+
+def _normalize_temperature(value: object, *, default: float, field_name: str) -> float:
+    """校验 LLM 采样温度：`None` 用默认；需落在 [0.0, 2.0] 内。"""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        raise ValueError(f"{field_name} 必须是 0 到 {MAX_SUMMARY_TEMPERATURE:g} 之间的数字。")
+    if isinstance(value, (int, float)):
+        normalized = float(value)
+        if math.isfinite(normalized) and 0.0 <= normalized <= MAX_SUMMARY_TEMPERATURE:
+            return normalized
+    raise ValueError(f"{field_name} 必须是 0 到 {MAX_SUMMARY_TEMPERATURE:g} 之间的数字。")
 
 
 def _normalize_ratio(value: object, *, default: float) -> float:

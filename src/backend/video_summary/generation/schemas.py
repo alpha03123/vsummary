@@ -16,6 +16,9 @@ from backend.shared.llm.diagnostics import log_llm_event
 # 只给 LLM 生成路径开启；用户手动编辑总结时仍按原规则严格校验。
 REPAIR_CHAPTERS_CONTEXT_KEY = "repair_summary_chapters"
 VIDEO_DURATION_CONTEXT_KEY = "video_duration_seconds"
+# 超过该阈值的大跨度倒序（如 [1490.8, 303.2]）属于严重时间轴错乱，而非边界微差；
+# 不应静默吞并章节，应原样交给校验报错，触发重试与分段编号时间对齐 fallback。
+MAX_REPAIRABLE_INVERSION_SECONDS = 30.0
 
 
 def summary_repair_context(video_duration_seconds: float | None) -> dict[str, object]:
@@ -125,6 +128,9 @@ def repair_chapters(chapters: list[Any], video_duration_seconds: float | None) -
             return chapters, []
         times.append([start, end, image_value])
 
+    if any(start - end > MAX_REPAIRABLE_INVERSION_SECONDS for start, end, _ in times):
+        return chapters, []
+
     actions: list[str] = []
     duration = _as_number(video_duration_seconds) if video_duration_seconds is not None else None
     last = times[-1]
@@ -137,6 +143,8 @@ def repair_chapters(chapters: list[Any], video_duration_seconds: float | None) -
         if current[0] < previous[1]:
             actions.append(f"{_chapter_label(items[index - 1])}: end {previous[1]:g} -> {current[0]:g} (overlap)")
             previous[1] = current[0]
+    if any(start - end > MAX_REPAIRABLE_INVERSION_SECONDS for start, end, _ in times):
+        return chapters, []
 
     index = 0
     while index < len(items) and len(items) > 1:
@@ -148,8 +156,11 @@ def repair_chapters(chapters: list[Any], video_duration_seconds: float | None) -
             target = index - 1
             covered = max(start, end)
             if index + 1 < len(times):
-                covered = min(covered, times[index + 1][0])
-            times[target][1] = max(times[target][1], covered)
+                next_start = times[index + 1][0]
+                covered = min(covered, next_start)
+                times[target][1] = min(max(times[target][1], covered), next_start)
+            else:
+                times[target][1] = max(times[target][1], covered)
         else:
             target = 1
             times[target][0] = min(times[target][0], start)
