@@ -17,13 +17,13 @@ Turn long videos into chapter notes you can search and ask questions about, on y
 ![faster--whisper](https://img.shields.io/badge/faster--whisper-Local%20ASR-2E8B57)
 ![License](https://img.shields.io/github/license/alpha03123/vsummary?label=License)
 
-### [Hosted version: vsummary.net](https://vsummary.net)
+### [Hosted version: vsummary.net](https://vsummary.net/g/readme-en)
 
-Don't want to install anything? [vsummary.net](https://vsummary.net) runs the same tool in the browser, with a free daily quota. The hosted UI is in Chinese and it is still an early build.
+Don't want to install anything? [vsummary.net](https://vsummary.net/g/readme-en) runs the same tool in the browser, with a free daily quota. The hosted UI is in Chinese and it is still an early build.
 
 If vsummary saves you some time, a ⭐ **Star** helps a lot. The project is maintained by one person.
 
-<a href="https://vsummary.net"><img src="./assets/showcase-home.png" width="860" alt="vsummary.net home page" /></a>
+<a href="https://vsummary.net/g/readme-en"><img src="./assets/showcase-home.png" width="860" alt="vsummary.net home page" /></a>
 
 </div>
 

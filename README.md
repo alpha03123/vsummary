@@ -18,16 +18,16 @@
 ![faster--whisper](https://img.shields.io/badge/faster--whisper-Local%20ASR-2E8B57)
 ![License](https://img.shields.io/github/license/alpha03123/vsummary?label=License)
 
-### [VSummary在线版](https://vsummary.net)
+### [VSummary在线版](https://vsummary.net/g/readme)
 
-**不想自己部署？** 打开 [vsummary.net](https://vsummary.net) 就能用，无需手动安装环境，还有每天免费额度可以领取<br />
+**不想自己部署？** 打开 [vsummary.net](https://vsummary.net/g/readme) 就能用，无需手动安装环境，还有每天免费额度可以领取<br />
 (还是早期开发版，有BUG欢迎反馈~)
 
 觉得好用的话，请点一下右上角的 ⭐ **Star**。项目一直是一个人在维护，你的star是我最大的动力~
 
-<a href="https://vsummary.net"><img src="https://img.shields.io/badge/%E7%AB%8B%E5%8D%B3%E4%BD%93%E9%AA%8C-VSUMMARY%20CLOUD-2563EB?style=for-the-badge" alt="立即体验 VSummary Cloud" /></a>
+<a href="https://vsummary.net/g/readme"><img src="https://img.shields.io/badge/%E7%AB%8B%E5%8D%B3%E4%BD%93%E9%AA%8C-VSUMMARY%20CLOUD-2563EB?style=for-the-badge" alt="立即体验 VSummary Cloud" /></a>
 
-<a href="https://vsummary.net"><img src="./assets/showcase-home.png" width="860" alt="VSummary Cloud 首页" /></a>
+<a href="https://vsummary.net/g/readme"><img src="./assets/showcase-home.png" width="860" alt="VSummary Cloud 首页" /></a>
 
 </div>
 
