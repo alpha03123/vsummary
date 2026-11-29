@@ -71,9 +71,11 @@ class StructuredValidationError(RuntimeError):
         validation_error: Exception,
         last_validation_raw_text: str = "",
         last_validation_error: ValidationError | None = None,
+        attempts: int = 0,
     ) -> None:
         super().__init__(message)
         self.raw_text = raw_text
+        self.attempts = attempts
         self.validation_error = validation_error
         self.last_validation_raw_text = last_validation_raw_text or (
             raw_text if isinstance(validation_error, ValidationError) else ""
@@ -633,6 +635,7 @@ class LiteLLMCompletionGateway:
         retries: int = 2,
         timeout: float | None = None,
         validation_context: dict[str, Any] | None = None,
+        stop_retry_on: Callable[[Exception], bool] | None = None,
     ) -> StructuredResponseT:
         """异步结构化输出：要求 LLM 返回符合 Pydantic schema 的对象。
 
@@ -646,6 +649,8 @@ class LiteLLMCompletionGateway:
             retries: 最大重试次数（含首次），默认 2 次。
             timeout: 请求超时秒数，透传给 litellm。None 表示使用 litellm 默认。
             validation_context: 透传给 ``model_validate(context=...)`` 的校验上下文。
+            stop_retry_on: 校验失败时调用；返回 True 则不再重试，直接抛出
+                ``StructuredValidationError``，交给调用方用更便宜的方式补救。
 
         Returns:
             通过校验的 Pydantic 模型实例。
@@ -706,15 +711,16 @@ class LiteLLMCompletionGateway:
                 if isinstance(error, ValidationError):
                     last_validation_raw_text = last_raw_text
                     last_validation_error = error
+                stop_early = stop_retry_on is not None and stop_retry_on(error)
                 log_llm_event("structured_validation_failed", model=self._model,
                     response_model=response_model.__name__, round=attempt_index + 1,
                     error_type=type(error).__name__,
                     fields=[{"location": list(issue["loc"]), "type": issue["type"]}
                         for issue in error.errors(include_input=False, include_url=False)]
                         if isinstance(error, ValidationError) else [],
-                    action="fail" if attempt_index == retries else "regenerate")
+                    action="fail" if attempt_index == retries or stop_early else "regenerate")
                 validation_error = describe_validation_error(error)
-                if attempt_index == retries:
+                if attempt_index == retries or stop_early:
                     raise StructuredValidationError(
                         "LiteLLM 结构化请求失败: "
                         f"{validation_error}\n原始输出:\n{last_raw_text}",
@@ -722,6 +728,7 @@ class LiteLLMCompletionGateway:
                         validation_error=error,
                         last_validation_raw_text=last_validation_raw_text,
                         last_validation_error=last_validation_error,
+                        attempts=attempt_index + 1,
                     ) from error
 
         raise RuntimeError("LiteLLM 结构化请求失败: 未知错误。")

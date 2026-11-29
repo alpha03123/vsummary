@@ -153,8 +153,8 @@ class LiteLLMSummarizerModeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(gateway.structured_temperatures, [0.35])
 
     async def test_falls_back_to_segment_block_alignment_on_severe_inverted_chapters(self) -> None:
-        # 复现 Issue #82：第 1、3 轮输出严重倒序 chapter-3 [1490.8, 303.2]，第 2 轮输出坏 JSON，
-        # 常规重试耗尽后应自动进入分段编号对齐 fallback，保留全部章节并还原合法时间轴。
+        # 复现 Issue #82：输出严重倒序 chapter-3 [1490.8, 303.2]。纯章节时间错误不再重新生成整份概括，
+        # 直接进入分段编号对齐 fallback，保留全部章节并还原合法时间轴。
         broken_summary = json.dumps(
             {
                 "title": "中共党史专题讲座",
@@ -223,7 +223,7 @@ class LiteLLMSummarizerModeTests(unittest.IsolatedAsyncioTestCase):
             },
             ensure_ascii=False,
         )
-        responses = iter([broken_summary, "not-valid-json", broken_summary, alignment_json])
+        responses = iter([broken_summary, alignment_json])
         recorded_calls: list[dict[str, object]] = []
 
         async def fake_acompletion(**kwargs):
@@ -258,7 +258,7 @@ class LiteLLMSummarizerModeTests(unittest.IsolatedAsyncioTestCase):
 
         document = await summarizer.summarize(video, transcript)
 
-        self.assertEqual(len(recorded_calls), 4)
+        self.assertEqual(len(recorded_calls), 2)
         self.assertTrue(all(call["temperature"] == 0.2 for call in recorded_calls))
         fallback_prompt = str(recorded_calls[-1]["messages"][0]["content"])
         self.assertIn("[#1] 讲座开篇引言", fallback_prompt)
@@ -328,8 +328,8 @@ class FakeGateway:
         self.text_temperatures.append(temperature)
         return "## 片段主题\n- 示例片段摘要"
 
-    async def acomplete_structured(self, messages, *, response_model, temperature=0, retries=2, validation_context=None):
-        del response_model, retries, validation_context
+    async def acomplete_structured(self, messages, *, response_model, temperature=0, retries=2, validation_context=None, stop_retry_on=None):
+        del response_model, retries, validation_context, stop_retry_on
         self.structured_call_count += 1
         self.structured_messages.append(list(messages))
         self.structured_temperatures.append(temperature)

@@ -31,6 +31,10 @@ from backend.video_summary.generation import (
 )
 
 
+# 整份概括的完整生成次数上限（与网关默认 retries=2 一致）。
+_SUMMARY_STRUCTURED_ATTEMPTS = 3
+
+
 class LiteLLMCompletionSummarizer(Summarizer):
     """通过 LiteLLM 异步调用 LLM 生成结构化视频总结的实现。
 
@@ -143,24 +147,54 @@ class LiteLLMCompletionSummarizer(Summarizer):
         transcript: Transcript,
         cancellation: GenerationCancellationContext | None,
     ) -> SummaryPayload:
+        # 正文完整、只有章节时间错乱时，重新生成整份概括多半还是同样的错（#82），
+        # 所以第一次出现就停止重试，改用便宜的分段编号对齐；对齐失败再用剩余次数照常重试。
+        try:
+            return await self._request_summary_payload(
+                messages,
+                video=video,
+                cancellation=cancellation,
+                retries=_SUMMARY_STRUCTURED_ATTEMPTS - 1,
+                stop_retry_on=is_chapter_time_validation_error,
+            )
+        except StructuredValidationError as error:
+            first_error = error
+        fallback_payload = await self._try_chapter_timeline_fallback(
+            error=first_error,
+            video=video,
+            transcript=transcript,
+            cancellation=cancellation,
+        )
+        if fallback_payload is not None:
+            return fallback_payload
+        remaining_attempts = _SUMMARY_STRUCTURED_ATTEMPTS - first_error.attempts
+        if remaining_attempts <= 0:
+            raise first_error
+        return await self._request_summary_payload(
+            messages,
+            video=video,
+            cancellation=cancellation,
+            retries=remaining_attempts - 1,
+        )
+
+    async def _request_summary_payload(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        video: VideoAsset,
+        cancellation: GenerationCancellationContext | None,
+        retries: int,
+        stop_retry_on=None,
+    ) -> SummaryPayload:
         coro = self._gateway.acomplete_structured(
             messages,
             response_model=SummaryPayload,
             temperature=self._summary_temperature,
+            retries=retries,
             validation_context=summary_repair_context(video.duration_seconds),
+            stop_retry_on=stop_retry_on,
         )
-        try:
-            return await cancellable_await(coro, cancellation) if cancellation else await coro
-        except StructuredValidationError as error:
-            fallback_payload = await self._try_chapter_timeline_fallback(
-                error=error,
-                video=video,
-                transcript=transcript,
-                cancellation=cancellation,
-            )
-            if fallback_payload is not None:
-                return fallback_payload
-            raise
+        return await cancellable_await(coro, cancellation) if cancellation else await coro
 
     async def _try_chapter_timeline_fallback(
         self,
