@@ -141,6 +141,7 @@ def build_video_summary_runtime(
         reserved_output_tokens=settings.agent_context.reserved_output_tokens,
         direct_summary_threshold_ratio=settings.agent_context.direct_summary_threshold_ratio,
         summary_chunk_concurrency=settings.generation.summary_chunk_concurrency,
+        summary_temperature=settings.generation.summary_temperature,
         # A 是纯文本整理逐字稿；章节封面时间由文本模型决定，但不做视觉理解。
         max_visual_frames=0,
     )

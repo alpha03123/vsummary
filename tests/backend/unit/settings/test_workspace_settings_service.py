@@ -326,6 +326,30 @@ class WorkspaceSettingsServiceTests(unittest.TestCase):
 
             self.assertEqual(settings.generation.video_generation_concurrency, 1)
             self.assertEqual(settings.generation.summary_chunk_concurrency, 1)
+            self.assertEqual(settings.generation.summary_temperature, 0.2)
+
+    def test_load_settings_reads_and_validates_summary_temperature(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root_dir = Path(temp_dir)
+            (root_dir / "config").mkdir(parents=True, exist_ok=True)
+            (root_dir / ".env").write_text("", encoding="utf-8")
+            config_path = root_dir / "config" / "settings.toml"
+            config_path.write_text(
+                _sample_settings_toml() + "\n\n[generation]\nsummary_temperature = 0.35\n",
+                encoding="utf-8",
+            )
+
+            settings = load_settings(config_path, root_dir)
+            self.assertEqual(settings.generation.summary_temperature, 0.35)
+
+            for invalid_value in ("-0.1", "2.5", "true"):
+                with self.subTest(invalid_value=invalid_value):
+                    config_path.write_text(
+                        _sample_settings_toml() + f"\n\n[generation]\nsummary_temperature = {invalid_value}\n",
+                        encoding="utf-8",
+                    )
+                    with self.assertRaisesRegex(ValueError, "summary_temperature"):
+                        load_settings(config_path, root_dir)
 
     def test_load_settings_uses_web_search_defaults_when_missing(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

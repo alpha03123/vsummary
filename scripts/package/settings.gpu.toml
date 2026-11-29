@@ -52,6 +52,7 @@ rerank_enabled = false
 [generation]
 video_generation_concurrency = 5
 summary_chunk_concurrency = 3
+summary_temperature = 0.2
 chapter_visual_mode = "screenshots"
 max_visual_input_images = 10
 note_visual_mode = "screenshots"

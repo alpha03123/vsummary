@@ -56,6 +56,33 @@ _STRUCTURED_MODE_CACHE: dict[str, StructuredModeName] = {}
 _STRUCTURED_MODE_CACHE_LOCK = Lock()
 
 
+class StructuredValidationError(RuntimeError):
+    """结构化输出在重试耗尽后仍未通过本地校验时抛出。
+
+    继承 ``RuntimeError`` 以保持既有调用方兼容，同时附带原始输出文本与
+    校验异常，供上层（如总结器的分段编号时间对齐 fallback）复用已生成的正文内容。
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        raw_text: str,
+        validation_error: Exception,
+        last_validation_raw_text: str = "",
+        last_validation_error: ValidationError | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.raw_text = raw_text
+        self.validation_error = validation_error
+        self.last_validation_raw_text = last_validation_raw_text or (
+            raw_text if isinstance(validation_error, ValidationError) else ""
+        )
+        self.last_validation_error = last_validation_error or (
+            validation_error if isinstance(validation_error, ValidationError) else None
+        )
+
+
 class LiteLLMCompletionGateway:
     """LiteLLM 网关——vsummary 中所有 LLM 调用的唯一入口。
 
@@ -528,6 +555,8 @@ class LiteLLMCompletionGateway:
         """
         validation_error: str | None = None
         last_raw_text = ""
+        last_validation_raw_text = ""
+        last_validation_error: ValidationError | None = None
 
         for attempt_index in range(retries + 1):
             modes = _build_structured_request_modes(
@@ -572,6 +601,9 @@ class LiteLLMCompletionGateway:
                     response_model=response_model.__name__, round=attempt_index + 1)
                 return validated  # type: ignore[return-value]
             except Exception as error:
+                if isinstance(error, ValidationError):
+                    last_validation_raw_text = last_raw_text
+                    last_validation_error = error
                 log_llm_event("structured_validation_failed", model=self._model,
                     response_model=response_model.__name__, round=attempt_index + 1,
                     error_type=type(error).__name__,
@@ -581,9 +613,13 @@ class LiteLLMCompletionGateway:
                     action="fail" if attempt_index == retries else "regenerate")
                 validation_error = describe_validation_error(error)
                 if attempt_index == retries:
-                    raise RuntimeError(
+                    raise StructuredValidationError(
                         "LiteLLM 结构化请求失败: "
-                        f"{validation_error}\n原始输出:\n{last_raw_text}"
+                        f"{validation_error}\n原始输出:\n{last_raw_text}",
+                        raw_text=last_raw_text,
+                        validation_error=error,
+                        last_validation_raw_text=last_validation_raw_text,
+                        last_validation_error=last_validation_error,
                     ) from error
 
         raise RuntimeError("LiteLLM 结构化请求失败: 未知错误。")
@@ -620,6 +656,8 @@ class LiteLLMCompletionGateway:
         """
         validation_error: str | None = None
         last_raw_text = ""
+        last_validation_raw_text = ""
+        last_validation_error: ValidationError | None = None
 
         for attempt_index in range(retries + 1):
             modes = _build_structured_request_modes(
@@ -665,6 +703,9 @@ class LiteLLMCompletionGateway:
                     response_model=response_model.__name__, round=attempt_index + 1)
                 return validated  # type: ignore[return-value]
             except Exception as error:
+                if isinstance(error, ValidationError):
+                    last_validation_raw_text = last_raw_text
+                    last_validation_error = error
                 log_llm_event("structured_validation_failed", model=self._model,
                     response_model=response_model.__name__, round=attempt_index + 1,
                     error_type=type(error).__name__,
@@ -674,9 +715,13 @@ class LiteLLMCompletionGateway:
                     action="fail" if attempt_index == retries else "regenerate")
                 validation_error = describe_validation_error(error)
                 if attempt_index == retries:
-                    raise RuntimeError(
+                    raise StructuredValidationError(
                         "LiteLLM 结构化请求失败: "
-                        f"{validation_error}\n原始输出:\n{last_raw_text}"
+                        f"{validation_error}\n原始输出:\n{last_raw_text}",
+                        raw_text=last_raw_text,
+                        validation_error=error,
+                        last_validation_raw_text=last_validation_raw_text,
+                        last_validation_error=last_validation_error,
                     ) from error
 
         raise RuntimeError("LiteLLM 结构化请求失败: 未知错误。")

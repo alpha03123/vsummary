@@ -1,3 +1,13 @@
+from .chapter_timeline_fallback import (
+    ChapterBlockAnchorPayload,
+    ChapterTimelineAlignmentPayload,
+    TranscriptTimelineBlock,
+    apply_chapter_block_alignment,
+    build_chapter_timeline_alignment_prompt,
+    build_transcript_timeline_blocks,
+    extract_realignable_summary_payload,
+    is_chapter_time_validation_error,
+)
 from .prompts import (
     build_chunk_prompt,
     build_document_prompt,
@@ -20,6 +30,8 @@ from .schemas import (
 )
 
 __all__ = [
+    "ChapterBlockAnchorPayload",
+    "ChapterTimelineAlignmentPayload",
     "FlatMindmapPayload",
     "MindmapNodePayload",
     "SummaryChapterPayload",
@@ -27,13 +39,19 @@ __all__ = [
     "MultimodalSummaryPayload",
     "TranscriptEnhancementPayload",
     "TranscriptSegmentPayload",
+    "TranscriptTimelineBlock",
     "VisualEvidenceFramePayload",
     "VisualEvidencePayload",
+    "apply_chapter_block_alignment",
+    "build_chapter_timeline_alignment_prompt",
     "build_chunk_prompt",
     "build_document_prompt",
     "build_transcript_document_prompt",
+    "build_transcript_timeline_blocks",
     "chunk_segments",
+    "extract_realignable_summary_payload",
     "format_chunk_summary",
+    "is_chapter_time_validation_error",
     "render_markdown",
     "summary_repair_context",
 ]

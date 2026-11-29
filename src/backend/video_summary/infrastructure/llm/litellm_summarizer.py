@@ -8,17 +8,24 @@ from __future__ import annotations
 
 import asyncio
 
-from backend.shared.llm import LiteLLMCompletionGateway
+from backend.shared.llm import LiteLLMCompletionGateway, StructuredValidationError
+from backend.shared.llm.diagnostics import log_llm_event
 from backend.video_summary.domain.models import SummaryDocument, Transcript, VideoAsset
 from backend.video_summary.generation.ports import Summarizer
 from backend.video_summary.generation.cancellation import GenerationCancellationContext, cancellable_await
 from backend.video_summary.generation import (
+    ChapterTimelineAlignmentPayload,
     SummaryPayload,
+    apply_chapter_block_alignment,
+    build_chapter_timeline_alignment_prompt,
     build_chunk_prompt,
     build_document_prompt,
     build_transcript_document_prompt,
+    build_transcript_timeline_blocks,
     chunk_segments,
+    extract_realignable_summary_payload,
     format_chunk_summary,
+    is_chapter_time_validation_error,
     render_markdown,
     summary_repair_context,
 )
@@ -51,6 +58,7 @@ class LiteLLMCompletionSummarizer(Summarizer):
         reserved_output_tokens: int,
         direct_summary_threshold_ratio: float,
         summary_chunk_concurrency: int = 1,
+        summary_temperature: float = 0.2,
         max_visual_frames: int = 0,
     ) -> None:
         """注入 LiteLLM 网关与上下文预算参数。
@@ -62,12 +70,14 @@ class LiteLLMCompletionSummarizer(Summarizer):
             direct_summary_threshold_ratio: 判定是否走"直接总结"路径的
                 阈值（占可用上下文的比例）。
             summary_chunk_concurrency: 分片总结阶段的并发上限，至少为 1。
+            summary_temperature: 视频总结 LLM 调用的采样温度。
         """
         self._gateway = gateway
         self._context_window_tokens = context_window_tokens
         self._reserved_output_tokens = reserved_output_tokens
         self._direct_summary_threshold_ratio = direct_summary_threshold_ratio
         self._summary_chunk_concurrency = max(1, summary_chunk_concurrency)
+        self._summary_temperature = float(summary_temperature)
         self._max_visual_frames = max(0, max_visual_frames)
 
     async def summarize(
@@ -103,27 +113,120 @@ class LiteLLMCompletionSummarizer(Summarizer):
             direct_summary_threshold_ratio=self._direct_summary_threshold_ratio,
             max_visual_frames=self._max_visual_frames,
         ):
-            coro = self._gateway.acomplete_structured(
-                [{"role": "user", "content": build_transcript_document_prompt(video, transcript, self._max_visual_frames)}],
-                response_model=SummaryPayload,
-                validation_context=summary_repair_context(video.duration_seconds),
+            payload = await self._complete_summary_payload(
+                messages=[{"role": "user", "content": build_transcript_document_prompt(video, transcript, self._max_visual_frames)}],
+                video=video,
+                transcript=transcript,
+                cancellation=cancellation,
             )
-            payload = await cancellable_await(coro, cancellation) if cancellation else await coro
             summary_data = payload.model_dump()
             markdown = render_markdown(summary_data)
             return SummaryDocument(markdown=markdown, summary_data=summary_data)
 
         chunks = list(enumerate(chunk_segments(transcript.segments), start=1))
         chunk_summaries = await self._summarize_chunks(video, chunks, cancellation)
-        coro = self._gateway.acomplete_structured(
-            [{"role": "user", "content": build_document_prompt(video, transcript, chunk_summaries, self._max_visual_frames)}],
-            response_model=SummaryPayload,
-            validation_context=summary_repair_context(video.duration_seconds),
+        payload = await self._complete_summary_payload(
+            messages=[{"role": "user", "content": build_document_prompt(video, transcript, chunk_summaries, self._max_visual_frames)}],
+            video=video,
+            transcript=transcript,
+            cancellation=cancellation,
         )
-        payload = await cancellable_await(coro, cancellation) if cancellation else await coro
         summary_data = payload.model_dump()
         markdown = render_markdown(summary_data)
         return SummaryDocument(markdown=markdown, summary_data=summary_data)
+
+    async def _complete_summary_payload(
+        self,
+        *,
+        messages: list[dict[str, str]],
+        video: VideoAsset,
+        transcript: Transcript,
+        cancellation: GenerationCancellationContext | None,
+    ) -> SummaryPayload:
+        coro = self._gateway.acomplete_structured(
+            messages,
+            response_model=SummaryPayload,
+            temperature=self._summary_temperature,
+            validation_context=summary_repair_context(video.duration_seconds),
+        )
+        try:
+            return await cancellable_await(coro, cancellation) if cancellation else await coro
+        except StructuredValidationError as error:
+            fallback_payload = await self._try_chapter_timeline_fallback(
+                error=error,
+                video=video,
+                transcript=transcript,
+                cancellation=cancellation,
+            )
+            if fallback_payload is not None:
+                return fallback_payload
+            raise
+
+    async def _try_chapter_timeline_fallback(
+        self,
+        *,
+        error: StructuredValidationError,
+        video: VideoAsset,
+        transcript: Transcript,
+        cancellation: GenerationCancellationContext | None,
+    ) -> SummaryPayload | None:
+        if is_chapter_time_validation_error(error.validation_error):
+            candidate_raw_text = error.raw_text
+        elif is_chapter_time_validation_error(error.last_validation_error):
+            candidate_raw_text = error.last_validation_raw_text
+        else:
+            return None
+
+        raw_summary = extract_realignable_summary_payload(candidate_raw_text)
+        if raw_summary is None:
+            return None
+
+        blocks = build_transcript_timeline_blocks(
+            transcript,
+            video_duration_seconds=video.duration_seconds,
+        )
+        if not blocks:
+            return None
+
+        prompt = build_chapter_timeline_alignment_prompt(video, raw_summary, blocks)
+        log_llm_event(
+            "summary_chapter_timeline_fallback_started",
+            chapter_count=len(raw_summary["chapters"]),
+            block_count=len(blocks),
+        )
+        coro = self._gateway.acomplete_structured(
+            [{"role": "user", "content": prompt}],
+            response_model=ChapterTimelineAlignmentPayload,
+            temperature=self._summary_temperature,
+            retries=1,
+        )
+        try:
+            alignment = await cancellable_await(coro, cancellation) if cancellation else await coro
+            payload = apply_chapter_block_alignment(
+                raw_summary,
+                alignment,
+                blocks,
+                video_duration_seconds=video.duration_seconds,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as fallback_error:
+            from backend.video_summary.generation.usecases.generate_summary import GenerateCancelledError
+
+            if isinstance(fallback_error, GenerateCancelledError):
+                raise
+            log_llm_event(
+                "summary_chapter_timeline_fallback_failed",
+                error_type=type(fallback_error).__name__,
+            )
+            return None
+
+        log_llm_event(
+            "summary_chapter_timeline_fallback_succeeded",
+            chapter_count=len(payload.chapters),
+            block_count=len(blocks),
+        )
+        return payload
 
     async def _summarize_chunks(
         self,
@@ -153,7 +256,8 @@ class LiteLLMCompletionSummarizer(Summarizer):
                     from backend.video_summary.generation.usecases.generate_summary import GenerateCancelledError
                     raise GenerateCancelledError("任务已取消")
                 coro = self._gateway.acomplete_text(
-                    [{"role": "user", "content": build_chunk_prompt(video, chunk, index)}]
+                    [{"role": "user", "content": build_chunk_prompt(video, chunk, index)}],
+                    temperature=self._summary_temperature,
                 )
                 summary = await cancellable_await(coro, cancellation) if cancellation else await coro
                 return index, format_chunk_summary(index, chunk, summary)
