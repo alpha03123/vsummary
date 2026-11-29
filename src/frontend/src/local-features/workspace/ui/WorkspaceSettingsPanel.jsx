@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { popScaleVariant, blurVariant } from "@alpha03123/vsummary-workspace-ui";
-import { Settings2, Cpu, Key, FileText, X, LoaderCircle, Download, Check, RefreshCw } from "lucide-react";
+import { Settings2, Cpu, Key, FileText, X, LoaderCircle, Download, Check, RefreshCw, HeartPulse, AlertTriangle, CheckCircle2, ArrowRight } from "lucide-react";
 import {
   WorkspaceProviderSelect,
   WorkspaceAdvancedSettings,
@@ -13,6 +13,7 @@ import {
   WorkspaceToggleSwitch,
 } from "@alpha03123/vsummary-workspace-ui";
 import { MODEL_DOWNLOAD_FAILED_MESSAGE } from "../model/modelDownloadMessages";
+import { evaluateLocalSetupHealth } from "../model/localSetupHealth";
 import { WorkspaceLegacyMigrationPanel } from "./WorkspaceLegacyMigrationPanel";
 
 export function WorkspaceSettingsPanel({
@@ -56,7 +57,16 @@ export function WorkspaceSettingsPanel({
   onResetSettings,
   onClose,
 }) {
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const setupHealth = evaluateLocalSetupHealth({
+    ui,
+    fasterWhisperModels,
+    ragModels,
+    fasterWhisperModelsLoading,
+    ragModelsLoading,
+  });
+  const [activeTab, setActiveTab] = useState(
+    initialTab === "general" && setupHealth.missingRequiredCount > 0 ? "setup" : initialTab,
+  );
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [confirmDownloadModelId, setConfirmDownloadModelId] = useState(null);
   const [showApiKeyValue, setShowApiKeyValue] = useState(false);
@@ -208,7 +218,27 @@ export function WorkspaceSettingsPanel({
     }
   };
 
+  const runProviderConnectionTest = async () => {
+    if (typeof onTestProviderConnection !== "function") {
+      return;
+    }
+    setProviderTest({ status: "testing", message: "正在测试模型连接..." });
+    const result = await onTestProviderConnection();
+    setProviderTest({
+      status: result?.ok ? "success" : "failed",
+      message: result?.message ?? "模型连接测试失败",
+    });
+  };
+
   const tabs = [
+    {
+      id: "setup",
+      label: "快速配置",
+      icon: HeartPulse,
+      badgeCount: setupHealth.missingRequiredCount,
+      warningDot: setupHealth.missingRequiredCount === 0 && setupHealth.warningCount > 0,
+      readyDot: setupHealth.overallStatus === "ready",
+    },
     { id: "general", label: "常规与显示", icon: Settings2 },
     { id: "ai", label: "AI 总结能力", icon: Cpu },
     { id: "rag", label: "对话管理", icon: FileText },
@@ -245,7 +275,16 @@ export function WorkspaceSettingsPanel({
                   }`}
               >
                 <Icon size={16} strokeWidth={isActive ? 2.5 : 2} />
-                {tab.label}
+                <span className="flex-1 text-left">{tab.label}</span>
+                {tab.badgeCount > 0 ? (
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-warning px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                    {tab.badgeCount}
+                  </span>
+                ) : tab.warningDot ? (
+                  <span className="h-2 w-2 rounded-full bg-warning" aria-label="存在性能建议" />
+                ) : tab.readyDot ? (
+                  <span className="h-2 w-2 rounded-full bg-success" aria-label="全部必配项已就绪" />
+                ) : null}
               </button>
             )
           })}
@@ -284,6 +323,401 @@ export function WorkspaceSettingsPanel({
             animate="animate"
             className="flex flex-col gap-8"
           >
+            {activeTab === "setup" && (
+              <>
+                <div className="mb-1">
+                  <h3 className="text-2xl font-bold text-strong">快速配置与健康检查</h3>
+                  <p className="text-[13px] text-subtle mt-2">
+                    自动汇总使用 VSummary 所需的全部必填项与速度建议，一站完成初始化。
+                  </p>
+                </div>
+
+                {/* Overall Health Summary Card */}
+                <div
+                  className={`rounded-2xl border p-5 ${
+                    setupHealth.missingRequiredCount > 0
+                      ? "border-warning-border bg-warning-subtle/60"
+                      : setupHealth.downloadingCount > 0
+                        ? "border-accent/30 bg-accent/5"
+                        : setupHealth.warningCount > 0
+                          ? "border-warning-border/70 bg-warning-subtle/40"
+                          : "border-success-border bg-success-subtle/60"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      {setupHealth.missingRequiredCount > 0 ? (
+                        <AlertTriangle size={20} className="shrink-0 text-warning" />
+                      ) : setupHealth.downloadingCount > 0 ? (
+                        <LoaderCircle size={20} className="shrink-0 animate-spin text-accent" />
+                      ) : (
+                        <CheckCircle2 size={20} className="shrink-0 text-success" />
+                      )}
+                      <div>
+                        <p className="text-sm font-bold text-strong">
+                          {setupHealth.missingRequiredCount > 0
+                            ? `尚有 ${setupHealth.missingRequiredCount} 项必配项待完成`
+                            : setupHealth.downloadingCount > 0
+                              ? "必需模型正在下载中"
+                              : setupHealth.warningCount > 0
+                                ? "全部必配项已就绪（有 1 条性能建议）"
+                                : "全部必配项已就绪，环境健康"}
+                        </p>
+                        <p className="mt-0.5 text-xs text-subtle">
+                          必配项就绪进度：{setupHealth.readyRequiredCount} / {setupHealth.totalRequiredCount}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="rounded-full border border-line/70 bg-surface px-3 py-1 text-xs font-bold text-strong">
+                      {Math.round((setupHealth.readyRequiredCount / Math.max(1, setupHealth.totalRequiredCount)) * 100)}%
+                    </span>
+                  </div>
+                  <div className="mt-3.5 h-2 w-full overflow-hidden rounded-full bg-surface/80">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        setupHealth.missingRequiredCount > 0 ? "bg-warning" : "bg-success"
+                      }`}
+                      style={{
+                        width: `${Math.round((setupHealth.readyRequiredCount / Math.max(1, setupHealth.totalRequiredCount)) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Required Items */}
+                <div className="flex flex-col gap-4">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-subtle">必填配置项</h4>
+                  {setupHealth.requiredItems.map((item) => {
+                    const isReady = item.status === "ready";
+                    const isDownloading = item.status === "downloading";
+                    const isChecking = item.status === "checking";
+                    const asrModelProgress =
+                      item.id === "asr" && isDownloading && typeof modelDownloadProgress === "number"
+                        ? Math.round(modelDownloadProgress)
+                        : null;
+                    const ragEmbeddingModel =
+                      item.id === "rag" ? (ragModels.find((m) => m.key === "embedding") ?? null) : null;
+                    const ragEmbeddingProgress =
+                      ragEmbeddingModel && typeof ragEmbeddingModel.progress === "number"
+                        ? Math.round(ragEmbeddingModel.progress)
+                        : null;
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={`rounded-2xl border p-5 transition-colors ${
+                          isReady
+                            ? "border-line bg-surface"
+                            : isDownloading
+                              ? "border-accent/40 bg-accent/5"
+                              : "border-warning-border/80 bg-surface"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="flex min-w-0 flex-1 items-start gap-3">
+                            <div className="mt-0.5 shrink-0">
+                              {isReady ? (
+                                <CheckCircle2 size={18} className="text-success" />
+                              ) : isDownloading || isChecking ? (
+                                <LoaderCircle size={18} className="animate-spin text-accent" />
+                              ) : (
+                                <AlertTriangle size={18} className="text-warning" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-bold text-strong">{item.title}</span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                    isReady
+                                      ? "bg-success-subtle text-success"
+                                      : isDownloading
+                                        ? "bg-accent/15 text-accent"
+                                        : "bg-warning-subtle text-warning"
+                                  }`}
+                                >
+                                  {isReady ? "已就绪" : isDownloading ? "下载中" : isChecking ? "检查中" : "必填未完成"}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-xs font-medium text-body">{item.summary}</p>
+                              <p className="mt-1 text-xs text-subtle">{item.description}</p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab(item.tab)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-line bg-muted/60 px-3 py-1.5 text-xs font-semibold text-body transition-colors hover:border-accent/50 hover:text-accent"
+                          >
+                            <span>详细设置</span>
+                            <ArrowRight size={13} />
+                          </button>
+                        </div>
+
+                        {/* Inline Quick Actions per Required Item */}
+                        {item.id === "llm" && (
+                          <div className="mt-4 border-t border-line/70 pt-4">
+                            {!isReady ? (
+                              <div className="flex flex-col gap-3">
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                  <div>
+                                    <label className="mb-1 block text-[11px] font-semibold text-subtle">API 根地址（中转/兼容接口）</label>
+                                    <WorkspaceTextInput
+                                      value={ui.openaiBaseUrl}
+                                      onChange={(nextValue) => onChangeSetting("openaiBaseUrl", nextValue)}
+                                      onBlur={onSaveProviderSettings}
+                                      onKeyDown={saveProviderSettingsOnEnter}
+                                      placeholder="https://api.openai.com/v1"
+                                      className="w-full"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="mb-1 block text-[11px] font-semibold text-subtle">模型名称</label>
+                                    <WorkspaceTextInput
+                                      value={ui.openaiModel}
+                                      onChange={(nextValue) => onChangeSetting("openaiModel", nextValue)}
+                                      onBlur={onSaveProviderSettings}
+                                      onKeyDown={saveProviderSettingsOnEnter}
+                                      placeholder="如 gpt-4o-mini / deepseek-chat"
+                                      className="w-full"
+                                    />
+                                  </div>
+                                </div>
+                                {!isOllamaProvider && (
+                                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                                    <WorkspaceTextInput
+                                      type="password"
+                                      value={ui.openaiApiKey}
+                                      onChange={(nextValue) => onChangeSetting("openaiApiKey", nextValue)}
+                                      placeholder={hasApiKey ? "已保存 Key，输入新 Key 可覆盖" : "输入 API Key (sk-...)"}
+                                      className="w-full min-w-0 flex-1"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        if (typeof onSaveProviderSettings === "function") {
+                                          await onSaveProviderSettings();
+                                        }
+                                        if (ui.openaiApiKey.trim() && typeof onSaveApiKey === "function") {
+                                          await onSaveApiKey();
+                                        }
+                                      }}
+                                      disabled={!ui.openaiApiKey.trim() && !ui.openaiModel.trim()}
+                                      className="shrink-0 rounded-xl bg-inverse px-4 py-2 text-xs font-bold text-on-inverse transition-colors hover:bg-inverse/90 disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                      保存接口与 Key
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            ) : null}
+
+                            <div className="mt-3 flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={runProviderConnectionTest}
+                                disabled={providerTest.status === "testing" || !isReady}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-on-accent transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {providerTest.status === "testing" ? (
+                                  <LoaderCircle size={13} className="animate-spin" />
+                                ) : null}
+                                <span>{providerTest.status === "testing" ? "测试中..." : "测试模型连接"}</span>
+                              </button>
+                              {providerTest.message ? (
+                                <span
+                                  className={`text-xs font-semibold ${
+                                    providerTest.status === "success"
+                                      ? "text-success"
+                                      : providerTest.status === "failed"
+                                        ? "text-danger"
+                                        : "text-subtle"
+                                  }`}
+                                >
+                                  {providerTest.message}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                        )}
+
+                        {item.id === "asr" && !isReady && (
+                          <div className="mt-4 border-t border-line/70 pt-4">
+                            {item.provider === "aliyun_bailian" ? (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab("ai")}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-on-accent transition-opacity hover:opacity-90"
+                                >
+                                  <span>前往填写阿里云百炼 API Key</span>
+                                  <ArrowRight size={13} />
+                                </button>
+                                {fasterWhisperAvailable ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onChangeSetting("asrProvider", "faster_whisper")}
+                                    className="rounded-xl border border-line px-3 py-2 text-xs font-semibold text-subtle hover:text-strong"
+                                  >
+                                    改用本地 Faster-Whisper
+                                  </button>
+                                ) : null}
+                              </div>
+                            ) : isDownloading ? (
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-subtle">
+                                <span>
+                                  正在下载语音模型{asrModelProgress != null ? `（${asrModelProgress}%）` : "..."}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab("ai")}
+                                  className="font-semibold text-accent hover:underline"
+                                >
+                                  查看进度
+                                </button>
+                              </div>
+                            ) : item.provider === "whisper_cpp" ? (
+                              <div className="flex flex-wrap items-center gap-2">
+                                {fasterWhisperAvailable ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onChangeSetting("asrProvider", "faster_whisper")}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-on-accent transition-opacity hover:opacity-90"
+                                  >
+                                    <span>切换为 Faster-Whisper</span>
+                                  </button>
+                                ) : null}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onChangeSetting("asrProvider", "aliyun_bailian");
+                                    setActiveTab("ai");
+                                  }}
+                                  className="rounded-xl border border-line px-3 py-2 text-xs font-semibold text-body hover:border-accent/50 hover:text-accent"
+                                >
+                                  改用阿里云百炼
+                                </button>
+                              </div>
+                            ) : item.recommendedModelId ? (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => onDownloadFasterWhisperModel?.(item.recommendedModelId)}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-on-accent transition-opacity hover:opacity-90"
+                                >
+                                  <Download size={13} />
+                                  <span>一键下载 Faster-Whisper（{item.recommendedModelLabel}）</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onChangeSetting("asrProvider", "aliyun_bailian");
+                                    setActiveTab("ai");
+                                  }}
+                                  className="rounded-xl border border-line px-3 py-2 text-xs font-semibold text-subtle hover:text-strong"
+                                >
+                                  改用阿里云百炼
+                                </button>
+                              </div>
+                            ) : null}
+                          </div>
+                        )}
+
+                        {item.id === "rag" && !isReady && (
+                          <div className="mt-4 border-t border-line/70 pt-4">
+                            {isDownloading ? (
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-subtle">
+                                <span>
+                                  正在下载 bge-small-zh-v1.5{ragEmbeddingProgress != null ? `（${ragEmbeddingProgress}%）` : "..."}
+                                </span>
+                                {typeof onCancelRagModelDownload === "function" ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onCancelRagModelDownload("embedding")}
+                                    className="font-semibold text-danger hover:underline"
+                                  >
+                                    取消下载
+                                  </button>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => onDownloadRagModel?.("embedding")}
+                                  disabled={typeof onDownloadRagModel !== "function"}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-on-accent transition-opacity hover:opacity-90 disabled:opacity-50"
+                                >
+                                  <Download size={13} />
+                                  <span>一键下载向量模型（bge-small-zh-v1.5）</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab("network")}
+                                  className="rounded-xl border border-line px-3 py-2 text-xs font-semibold text-subtle hover:text-strong"
+                                >
+                                  下载慢？切 Hugging Face 镜像
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Health & Speed Advisories */}
+                <div className="flex flex-col gap-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-subtle">运行健康与速度建议</h4>
+                  {setupHealth.advisories.map((advisory) => {
+                    const isWarning = advisory.status === "warning";
+                    return (
+                      <div
+                        key={advisory.id}
+                        className={`rounded-2xl border p-4 ${
+                          isWarning ? "border-warning-border/80 bg-warning-subtle/50" : "border-line bg-surface"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-start gap-3">
+                            {isWarning ? (
+                              <AlertTriangle size={17} className="mt-0.5 shrink-0 text-warning" />
+                            ) : (
+                              <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-success" />
+                            )}
+                            <div>
+                              <p className="text-sm font-bold text-strong">{advisory.title}</p>
+                              <p className="mt-0.5 text-xs font-medium text-body">{advisory.summary}</p>
+                              <p className="mt-1 text-xs text-subtle">{advisory.description}</p>
+                            </div>
+                          </div>
+                          {isWarning && advisory.id === "reasoning_effort" ? (
+                            <div className="flex shrink-0 items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => onChangeSetting("reasoningEffort", "low")}
+                                className="rounded-xl bg-accent px-3 py-1.5 text-xs font-bold text-on-accent transition-opacity hover:opacity-90"
+                              >
+                                一键设为「低」
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onChangeSetting("reasoningEffort", "none")}
+                                className="rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-body hover:border-accent/50"
+                              >
+                                设为「无」
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
             {activeTab === "general" && (
               <>
                 <div className="mb-2">
@@ -347,7 +781,7 @@ export function WorkspaceSettingsPanel({
                   title="语音识别供应商"
                   description={
                     !fasterWhisperAvailable && currentAsrProvider === "faster_whisper"
-                      ? `${unavailableReason} 请改用 whisper.cpp 或阿里云百炼。`
+                      ? `${unavailableReason} 推荐改用阿里云百炼云端转写。`
                       : currentAsrProvider === "aliyun_bailian"
                         ? "云端极速转写，无需依赖本地显卡或下载模型，开箱即用。"
                         : currentAsrProvider === "whisper_cpp"
@@ -941,7 +1375,7 @@ export function WorkspaceSettingsPanel({
 
                 <WorkspaceSettingRow
                   title="思考强度"
-                  description="控制模型的思考深度"
+                  description="控制模型的思考深度（设为「高」会显著拉长 AI 概括与导图生成耗时，日常建议「无」或「低」）。"
                 >
                   <WorkspaceSegmentedControl
                     value={ui.reasoningEffort}

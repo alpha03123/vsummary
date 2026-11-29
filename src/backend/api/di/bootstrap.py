@@ -324,6 +324,18 @@ def build_workspace_services(
         usage_recorder=usage_store,
     )
     resolved_note_generator = ConfiguredNoteGenerator(root_dir, usage_recorder=usage_store)
+    def _rag_index_refresh_ready() -> bool:
+        if rag_model_manager is None:
+            return True
+        if load_settings(config_path, root_dir).agent_retrieval.embedding_provider != "fastembed":
+            return True
+        return rag_model_manager.is_downloaded("embedding")
+
+    def _schedule_index_refresh_if_ready(**change) -> None:
+        if not _rag_index_refresh_ready():
+            return
+        submit_workspace_index_refresh(repository=job_repository, workspace_id=workspace.workspace_id, **change)
+
     agent_runtime = LazyAgentRuntimeProvider(
         root_dir=root_dir,
         workspace=workspace,
@@ -333,15 +345,9 @@ def build_workspace_services(
         index_dir=workspace.cache_root / "rag-index",
         index_generation=lambda: job_repository.index_generation(workspace.workspace_id),
         model_http_client=container.model_http_client,
-        schedule_index_refresh=lambda **change: submit_workspace_index_refresh(repository=job_repository, workspace_id=workspace.workspace_id, **change),
+        schedule_index_refresh=_schedule_index_refresh_if_ready,
     )
-    index_refresher = DurableWorkspaceIndexRefresher(
-        lambda **change: submit_workspace_index_refresh(
-            repository=job_repository,
-            workspace_id=workspace.workspace_id,
-            **change,
-        ),
-    )
+    index_refresher = DurableWorkspaceIndexRefresher(_schedule_index_refresh_if_ready)
     workspace_index_invalidator = _WorkspaceIndexInvalidator(agent_runtime.invalidate_workspace_indexes)
     index_refresher_ref["value"] = index_refresher
 
@@ -780,6 +786,12 @@ def build_api_container(
         maintenance=lambda: reconcile_host_jobs(container))
     def invalidate(_event):
         services.invalidate_agent_workspace_indexes()
+        if (
+            container.rag_model_manager is not None
+            and load_settings(container.config_path, root_dir).agent_retrieval.embedding_provider == "fastembed"
+            and not container.rag_model_manager.is_downloaded("embedding")
+        ):
+            return
         submit_workspace_index_event(repository=container.job_repository, event=_event)
     outbox = SqlOutboxWorker(repository=SqlOutboxRepository(workspace.session_factory),
         workspace_id=workspace.workspace_id,

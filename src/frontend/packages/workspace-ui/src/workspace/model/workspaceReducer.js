@@ -612,6 +612,7 @@ export function workspaceReducer(state, action) {
         selectedContextType: "video",
         tools: null,
         aiSummary: null,
+        generatingAiSummary: false,
         summary: null,
         mindmap: null,
         knowledgeCards: null,

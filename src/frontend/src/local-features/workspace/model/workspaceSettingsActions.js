@@ -6,8 +6,21 @@ import {normalizeUiSettings} from "./localUiNormalizer";
 
 const PROVIDER_TEXT_SETTING_KEYS = new Set(["openaiBaseUrl", "openaiModel", "hfEndpoint"]);
 const ASR_TEXT_SETTING_KEYS = new Set(["asrBaseUrl", "asrCloudModel"]);
+const DEBOUNCED_WORKSPACE_SETTING_KEYS = new Set([
+  "talkCustomPrompt",
+  "maxVisualInputImages",
+  "noteMaxImages",
+  "videoGenerationConcurrency",
+  "windowTokens",
+  "ragMaxHits",
+]);
+const ASR_MODEL_RELOAD_KEYS = new Set(["asrProvider", "asrModelQuality", "transcriptionMode"]);
+const SETTINGS_SAVE_DEBOUNCE_MS = 450;
 const DOWNLOAD_FAILURE_VISIBLE_MS = 4000;
 const HUGGINGFACE_OFFICIAL_ENDPOINT = "https://huggingface.co";
+
+let pendingSettingsSaveTimer = null;
+let workspaceSettingsSaveSeq = 0;
 
 function isCompletedDownloadStatus(payload) {
   return payload?.status === "completed" || payload?.downloaded === true;
@@ -111,6 +124,35 @@ const resetUiSettings=()=>({...defaultLocalUiSettings});
       return;
     }
 
+    async function persistWorkspaceSettings(targetUi, reloadAsrModels) {
+      const saveSeq = ++workspaceSettingsSaveSeq;
+      try {
+        const savedSettings = await updateWorkspaceSettings(targetUi);
+        if (saveSeq !== workspaceSettingsSaveSeq) {
+          return;
+        }
+        dispatch({
+          type: "workspace_settings_loaded",
+          settings: {
+            ...targetUi,
+            ...savedSettings,
+          },
+        });
+        if (reloadAsrModels && canLoadLocalAsrModels(savedSettings.asrProvider, savedSettings.runtimeCapabilities)) {
+          const models = await loadFasterWhisperModels(savedSettings.asrProvider);
+          dispatch({ type: "faster_whisper_models_loaded", models });
+        }
+      } catch (error) {
+        if (saveSeq !== workspaceSettingsSaveSeq) {
+          return;
+        }
+        dispatch({
+          type: "load_failed",
+          message: error instanceof Error ? error.message : "设置保存失败",
+        });
+      }
+    }
+
     try {
       if (key === "llmProvider" || key === "openaiBaseUrl" || key === "openaiModel" || key === "hfEndpoint") {
         const savedProviderSettings = await updateProviderSettings(nextUi);
@@ -122,19 +164,20 @@ const resetUiSettings=()=>({...defaultLocalUiSettings});
             openaiApiKey: "",
           },
         });
-      } else {
-        const savedSettings = await updateWorkspaceSettings(nextUi);
-        dispatch({
-          type: "workspace_settings_loaded",
-          settings: {
-            ...nextUi,
-            ...savedSettings,
-          },
-        });
-        if (canLoadLocalAsrModels(savedSettings.asrProvider, savedSettings.runtimeCapabilities)) {
-          const models = await loadFasterWhisperModels(savedSettings.asrProvider);
-          dispatch({ type: "faster_whisper_models_loaded", models });
+      } else if (DEBOUNCED_WORKSPACE_SETTING_KEYS.has(key)) {
+        if (pendingSettingsSaveTimer != null) {
+          window.clearTimeout(pendingSettingsSaveTimer);
         }
+        pendingSettingsSaveTimer = window.setTimeout(() => {
+          pendingSettingsSaveTimer = null;
+          void persistWorkspaceSettings(nextUi, false);
+        }, SETTINGS_SAVE_DEBOUNCE_MS);
+      } else {
+        if (pendingSettingsSaveTimer != null) {
+          window.clearTimeout(pendingSettingsSaveTimer);
+          pendingSettingsSaveTimer = null;
+        }
+        await persistWorkspaceSettings(nextUi, ASR_MODEL_RELOAD_KEYS.has(key));
       }
     } catch (error) {
       dispatch({

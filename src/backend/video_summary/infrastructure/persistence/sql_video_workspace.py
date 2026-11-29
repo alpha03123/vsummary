@@ -285,7 +285,7 @@ class SqlVideoWorkspace:
                 WHERE a.video_id=:video AND a.kind=:kind AND s.workspace_id=:workspace ORDER BY a.blob_key"""), {"video": video_id, "kind": kind, "workspace": self._workspace_id}).mappings().all()
         return [self._blobs.materialize(BlobReference(row["blob_key"], row["sha256"], row["byte_size"], row["media_type"]), task_dir=self._cache_root / "artifacts" / video_id / kind, filename=Path(row["blob_key"]).name) for row in rows]
 
-    def save_generated_artifact(self, *, video_id: str, kind: str, source_path: Path, media_type: str, content_version: int | None = None, session=None) -> None:
+    def save_generated_artifact(self, *, video_id: str, kind: str, source_path: Path, media_type: str, content_version: int | None = None, session=None) -> str:
         """Commit an independent generated asset before its processing directory is removed."""
         if session is None:
             with self._sessions.begin() as transaction:
@@ -309,6 +309,7 @@ class SqlVideoWorkspace:
                 content_version=row.content_version if content_version is None else content_version,
                 kind=kind, blob_key=reference.key, sha256=reference.sha256,
                 byte_size=reference.byte_size, media_type=reference.content_type))
+        return reference.key
 
     def get_saved_visual_context(self, series_id: str, video_id: str):
         from backend.video_summary.library.models import VideoAiNoteVisualContextDTO, VideoVisualInputFrameDTO
@@ -555,6 +556,7 @@ class SqlVideoWorkspace:
         title = self.get_video_title(series_id, video_id)
         if title is None:
             raise ValueError("Video does not exist.")
+        new_blob_keys: set[str] = set()
         with self._sessions.begin() as session:
             require_execution_lease(session, self._workspace_id)
             old_artifacts = session.execute(text("""SELECT a.blob_key,a.sha256,a.byte_size,a.media_type FROM artifacts a
@@ -566,7 +568,7 @@ class SqlVideoWorkspace:
                 {"video": video_id, "workspace": self._workspace_id})
             version = session.execute(text("SELECT content_version FROM videos WHERE id=:video"), {"video": video_id}).scalar_one()
             for slide_path in slide_files or []:
-                self.save_generated_artifact(
+                committed_key = self.save_generated_artifact(
                     video_id=video_id,
                     kind="courseware_slide",
                     source_path=slide_path,
@@ -574,11 +576,16 @@ class SqlVideoWorkspace:
                     content_version=version,
                     session=session,
                 )
+                if committed_key:
+                    new_blob_keys.add(committed_key)
             session.execute(text("""INSERT INTO courseware_decks (id,video_id,content_version,title,payload,created_at,updated_at)
                 VALUES (:id,:video,:version,:title,CAST(:payload AS JSON),NOW(),NOW())
                 ON DUPLICATE KEY UPDATE content_version=VALUES(content_version),title=VALUES(title),payload=VALUES(payload),updated_at=NOW()"""),
                 {"id": new_ulid(), "video": video_id, "version": version, "title": title, "payload": json.dumps(deck, ensure_ascii=False)})
         for row in old_artifacts:
+            # Content-addressed slide blobs share the exact same key on re-extraction; never delete active blobs.
+            if row["blob_key"] in new_blob_keys:
+                continue
             self._blobs.delete(BlobReference(row["blob_key"], row["sha256"], row["byte_size"], row["media_type"]))
         cached_dir = self._cache_root / "artifacts" / video_id / "courseware_slide"
         if cached_dir.exists():

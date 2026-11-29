@@ -6,6 +6,7 @@ import {createWorkspaceSettingsActions} from './model/workspaceSettingsActions';
 import {defaultLocalUiSettings} from './model/localUiSettings';
 import {LocalSettingsPanel,LocalUsagePanel,LocalImportPanel} from './ui/LocalPanels';
 import {LocalVersionBadge} from './ui/LocalVersionBadge';
+import {LocalHealthBadge} from './ui/LocalHealthBadge';
 import {LocalSetupBanner} from './ui/LocalSetupBanner';
 import {ExampleCards} from '../examples/ExampleCards';
 
@@ -19,13 +20,18 @@ export function createLocalHost() {
     Effects:createLocalWorkspaceEffects(api),
     panels:{Settings:LocalSettingsPanel,Usage:LocalUsagePanel,Import:LocalImportPanel},
     renderOnboardingExtra(controller){return <>
-      <LocalSetupBanner api={api} settingsOpen={controller.state.settingsPanelOpen} onOpenSettings={()=>controller.onOpenSettingsPanel('keys')}/>
+      <LocalSetupBanner state={controller.state} onOpenSetup={(tab='setup')=>controller.onOpenSettingsPanel(tab)}/>
       <ExampleCards/>
     </>;},
     createActions(context){return {
       ...createWorkspaceSettingsActions({...context,api}),
       ...createLocalImportActions({...context,api}),
     };},
-    renderToolbar(controller){return <LocalVersionBadge api={api} onOpenUpdate={()=>controller.onOpenSettingsPanel('update')}/>;},
+    renderToolbar(controller){return (
+      <div className="flex items-center gap-2">
+        <LocalHealthBadge state={controller.state} onOpenSetup={()=>controller.onOpenSettingsPanel('setup')}/>
+        <LocalVersionBadge api={api} onOpenUpdate={()=>controller.onOpenSettingsPanel('update')}/>
+      </div>
+    );},
   };
 }

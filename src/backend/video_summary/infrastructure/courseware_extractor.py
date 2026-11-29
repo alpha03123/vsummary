@@ -144,8 +144,7 @@ class FfmpegCoursewareExtractor:
         *,
         on_progress: Callable[[str, float, str], None] | None,
     ) -> list[_SampleFrame]:
-        # Only use native ffmpeg keyframe stream when self._processor is a standard FfmpegMediaProcessor
-        # and the video is long enough that keyframe streaming pays off.
+        # Only use native ffmpeg streaming when self._processor is a standard FfmpegMediaProcessor.
         if type(self._processor) is FfmpegMediaProcessor and duration >= 30.0:
             keyframe_samples = _extract_keyframe_samples_via_ffmpeg(video_path, raw_dir)
             min_expected = max(4, int(duration / 15.0))
@@ -153,6 +152,12 @@ class FfmpegCoursewareExtractor:
                 if on_progress is not None:
                     on_progress("courseware", 50.0, f"已完成关键帧扫描（共 {len(keyframe_samples)} 帧）")
                 return keyframe_samples
+            _clear_dir(raw_dir)
+            uniform_samples = _extract_uniform_samples_via_ffmpeg(video_path, duration, raw_dir)
+            if uniform_samples:
+                if on_progress is not None:
+                    on_progress("courseware", 50.0, f"已完成低帧率扫描（共 {len(uniform_samples)} 帧）")
+                return uniform_samples
             _clear_dir(raw_dir)
 
         timestamps = _uniform_sample_timestamps(duration)
@@ -316,16 +321,58 @@ def _extract_keyframe_samples_via_ffmpeg(video_path: Path, raw_dir: Path) -> lis
     return samples
 
 
+def _uniform_sample_step(duration: float) -> float:
+    if duration <= 120.0:
+        return 1.0
+    if duration <= 1800.0:
+        return 2.0
+    return min(4.0, max(2.0, duration / 900.0))
+
+
+def _extract_uniform_samples_via_ffmpeg(video_path: Path, duration: float, raw_dir: Path) -> list[_SampleFrame]:
+    """单进程低帧率抽样，避免回退时为每帧反复启动 ffmpeg 子进程。"""
+    step = _uniform_sample_step(duration)
+    fps_expr = f"1/{step:g}"
+    command = [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-nostdin",
+        "-y",
+        "-threads",
+        "1",
+        "-i",
+        str(video_path),
+        "-vf",
+        f"fps={fps_expr},scale=320:-2",
+        "-q:v",
+        "6",
+        str(raw_dir / "uf-%05d.jpg"),
+    ]
+    proc = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    if proc.returncode != 0:
+        return []
+    files = sorted(raw_dir.glob("uf-*.jpg"))
+    if not files:
+        return []
+    last = max(0.0, duration - 0.5)
+    samples: list[_SampleFrame] = []
+    for idx, file_path in enumerate(files):
+        ts = round(min(last, idx * step), 3)
+        try:
+            samples.append(_analyze_sample_image(file_path, ts))
+        except OSError:
+            pass
+        finally:
+            file_path.unlink(missing_ok=True)
+    return samples
+
+
 def _uniform_sample_timestamps(duration: float) -> list[float]:
     if duration <= 0.5:
         return [0.0]
     # Step size scales gently with video length: 1s for short clips, 2s up to 30m, up to 4s for 2h+ lectures.
-    if duration <= 120.0:
-        step = 1.0
-    elif duration <= 1800.0:
-        step = 2.0
-    else:
-        step = min(4.0, max(2.0, duration / 900.0))
+    step = _uniform_sample_step(duration)
     last = max(0.0, duration - 0.5)
     count = max(2, int(math.floor(last / step)) + 1)
     return [round(min(last, i * step), 3) for i in range(count)]

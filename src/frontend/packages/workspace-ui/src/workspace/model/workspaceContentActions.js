@@ -730,9 +730,16 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
       const unsubscribe = subscribeDurableJobProgress(submitted.jobId, async (snapshot) => {
         if (snapshot.status === "completed") {
           unsubscribe();
-          const [summary, tools] = await Promise.all([loadVideoAiSummary(seriesId, videoId), loadVideoTools(seriesId, videoId)]);
-          dispatch({ type: "ai_summary_loaded", summary });
-          dispatch({ type: "tools_loaded", tools });
+          try {
+            const [summary, tools] = await Promise.all([loadVideoAiSummary(seriesId, videoId), loadVideoTools(seriesId, videoId)]);
+            dispatch({ type: "ai_summary_loaded", summary });
+            dispatch({ type: "tools_loaded", tools });
+          } catch (error) {
+            dispatch({
+              type: "ai_summary_generation_failed",
+              message: error instanceof Error ? error.message : "AI 概括加载失败",
+            });
+          }
         }
         if (snapshot.status === "failed" || snapshot.status === "cancelled") {
           unsubscribe();

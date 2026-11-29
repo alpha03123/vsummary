@@ -155,3 +155,119 @@ def test_generate_video_courseware_rejects_audio_only(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="纯音频"):
         use_case.run("series-1", "video-1")
+
+
+def test_save_video_courseware_reextract_keeps_identical_slide_blobs(tmp_path: Path, monkeypatch) -> None:
+    """Re-saving identical courseware slides must not delete their content-addressed blobs."""
+    from contextlib import contextmanager
+    from backend.video_summary.infrastructure.persistence.file_blob_store import FileBlobStore
+    from backend.video_summary.infrastructure.persistence.sql_video_workspace import SqlVideoWorkspace
+
+    blob_store = FileBlobStore(tmp_path / "blobs")
+    slide_a = tmp_path / "slide-001-24000.webp"
+    slide_b = tmp_path / "slide-002-34000.webp"
+    slide_a.write_bytes(b"WEBP-SLIDE-A")
+    slide_b.write_bytes(b"WEBP-SLIDE-B")
+
+    artifacts_rows: list[dict[str, Any]] = []
+    committed_decks: dict[str, dict[str, Any]] = {}
+
+    class _FakeResult:
+        def __init__(self, rows=None, scalar_val=None) -> None:
+            self._rows = rows or []
+            self._scalar = scalar_val
+
+        def mappings(self):
+            return self
+
+        def all(self):
+            return list(self._rows)
+
+        def first(self):
+            return self._rows[0] if self._rows else None
+
+        def scalar_one(self):
+            return self._scalar
+
+        def scalar(self):
+            return self._scalar
+
+    class _FakeSession:
+        def execute(self, stmt, params=None):
+            sql = str(stmt)
+            params = params or {}
+            if "SELECT a.blob_key,a.sha256" in sql:
+                return _FakeResult(rows=list(artifacts_rows))
+            if "DELETE a FROM artifacts" in sql:
+                artifacts_rows.clear()
+                return _FakeResult()
+            if "SELECT content_version FROM videos" in sql:
+                return _FakeResult(scalar_val=1)
+            if "SELECT v.content_version FROM videos" in sql:
+                return _FakeResult(rows=[type("Row", (), {"content_version": 1})()])
+            if "SELECT id FROM artifacts WHERE blob_key" in sql:
+                matched = [r for r in artifacts_rows if r["blob_key"] == params["key"]]
+                return _FakeResult(scalar_val=matched[0]["blob_key"] if matched else None)
+            if "INSERT INTO courseware_decks" in sql:
+                committed_decks[params["video"]] = params
+                return _FakeResult()
+            return _FakeResult()
+
+        def add(self, obj) -> None:
+            artifacts_rows.append(
+                {
+                    "blob_key": obj.blob_key,
+                    "sha256": obj.sha256,
+                    "byte_size": obj.byte_size,
+                    "media_type": obj.media_type,
+                }
+            )
+
+    class _FakeSessions:
+        @contextmanager
+        def begin(self):
+            yield _FakeSession()
+
+        @contextmanager
+        def __call__(self):
+            yield _FakeSession()
+
+    ws = object.__new__(SqlVideoWorkspace)
+    ws._workspace_id = "ws-1"
+    ws._sessions = _FakeSessions()
+    ws._blobs = blob_store
+    ws._cache_root = tmp_path / "cache"
+    monkeypatch.setattr(ws, "get_video_title", lambda s, v: "第一课")
+    monkeypatch.setattr(ws, "get_video_courseware", lambda s, v: {"slide_count": len(artifacts_rows)})
+    monkeypatch.setattr(
+        "backend.video_summary.infrastructure.persistence.sql_video_workspace.require_execution_lease",
+        lambda session, workspace_id: None,
+    )
+
+    deck = {"title": "第一课", "slides": [{"image_filename": slide_a.name}, {"image_filename": slide_b.name}]}
+    ws.save_video_courseware("s1", "v1", deck=deck, slide_files=[slide_a, slide_b])
+    first_keys = [row["blob_key"] for row in artifacts_rows]
+    assert len(first_keys) == 2
+
+    # Second save with identical slides (simulating re-generation / re-extraction)
+    ws.save_video_courseware("s1", "v1", deck=deck, slide_files=[slide_a, slide_b])
+    assert [row["blob_key"] for row in artifacts_rows] == first_keys
+
+    # All blobs MUST still exist on disk and materialize cleanly!
+    for row in artifacts_rows:
+        materialized = blob_store.materialize(
+            __import__("backend.core.blob_store", fromlist=["BlobReference"]).BlobReference(
+                row["blob_key"], row["sha256"], row["byte_size"], row["media_type"]
+            ),
+            task_dir=tmp_path / "verify",
+            filename=Path(row["blob_key"]).name,
+        )
+        assert materialized.is_file()
+
+    # Third save replacing slide_b only: slide_b's old blob should be removed while slide_a stays.
+    slide_c = tmp_path / "slide-002-50000.webp"
+    slide_c.write_bytes(b"WEBP-SLIDE-C")
+    old_b_key = first_keys[1]
+    ws.save_video_courseware("s1", "v1", deck=deck, slide_files=[slide_a, slide_c])
+    assert not (tmp_path / "blobs" / "objects" / old_b_key).exists()
+    assert (tmp_path / "blobs" / "objects" / first_keys[0]).is_file()
