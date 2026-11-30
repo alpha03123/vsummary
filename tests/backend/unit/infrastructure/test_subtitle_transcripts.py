@@ -117,6 +117,34 @@ def test_bilibili_fallback_only_runs_when_direct_read_fails(monkeypatch, tmp_pat
     assert (transcript.full_text if transcript else None) == ("备用字幕" if direct_fails else None)
 
 
+def test_bilibili_primary_provider_skips_direct_ytdlp_probe(monkeypatch, tmp_path: Path) -> None:
+    class UnexpectedYoutubeDL:
+        def __init__(self, options: dict[str, object]) -> None:
+            raise AssertionError("prefer_over_direct=True 时不应调用 yt-dlp 直连 B 站")
+
+    class PrimaryProvider:
+        prefer_over_direct = True
+
+        def __init__(self) -> None:
+            self.urls: list[str] = []
+
+        def load(self, source_url: str) -> Transcript:
+            self.urls.append(source_url)
+            return Transcript(language="zh", segments=[TranscriptSegment(0, 1.5, "TikHub 字幕")])
+
+    monkeypatch.setattr("yt_dlp.YoutubeDL", UnexpectedYoutubeDL)
+    monkeypatch.setattr(
+        "backend.video_summary.infrastructure.subtitle_transcripts._load_embedded_subtitle",
+        lambda video_path, output_path, cancellation=None: None,
+    )
+    provider = PrimaryProvider()
+    url = "https://www.bilibili.com/video/BV1vJ3P6KEkh?p=2"
+    transcript = SubtitleTranscriptProvider(provider).load(tmp_path / "source.mp4", tmp_path, source_url=url)
+
+    assert provider.urls == [url]
+    assert transcript is not None and transcript.full_text == "TikHub 字幕"
+
+
 @pytest.mark.parametrize("manual, expected", [
     ({"en": [{"ext": "srt", "url": "https://yt/en"}], "zh-TW": [{"ext": "vtt", "url": "https://yt/tw.vtt"}, {"ext": "srt", "url": "https://yt/tw"}]}, "繁體字幕"),
     ({"en": [{"ext": "srt", "url": "https://yt/en"}]}, None),

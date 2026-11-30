@@ -60,6 +60,12 @@ class SubtitleTranscriptProvider:
         """返回可用中文字幕；找不到时返回 ``None`` 以让调用方走 ASR。"""
         if urlparse(source_url).hostname in _YOUTUBE_HOSTS:
             platform = _load_youtube_subtitle(source_url, cancellation)
+        elif (
+            urlparse(source_url).hostname in {"www.bilibili.com", "bilibili.com"}
+            and self._bilibili_fallback is not None
+            and getattr(self._bilibili_fallback, "prefer_over_direct", False)
+        ):
+            platform = self._load_bilibili_fallback(source_url, cancellation)
         else:
             try:
                 platform = _load_bilibili_subtitle(source_url, cancellation)
