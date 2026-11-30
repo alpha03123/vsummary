@@ -572,6 +572,7 @@ def build_workspace_services(
         for video in pending:
             if not sources[video.id] and not (video.is_linked or video.status == "linked"):
                 raise MediaSourceUnavailableError(f"视频「{video.title}」的原媒体不可用，请重新上传后再处理。")
+        progress_step = max(1, len(pending) // 8)
         for index, video in enumerate(pending, start=1):
             reporter.raise_if_cancelled()
             has_source = sources[video.id]
@@ -604,7 +605,8 @@ def build_workspace_services(
             except ControlPlaneConflictError:
                 reporter.update("queue", index / max(1, len(pending)) * 100.0, f"视频已有任务，跳过：{video.title}")
                 continue
-            reporter.update("queue", index / max(1, len(pending)) * 100.0, f"已创建 {index}/{len(pending)} 个视频子任务")
+            if index == 1 or index == len(pending) or index % progress_step == 0:
+                reporter.update("queue", index / max(1, len(pending)) * 100.0, f"已创建 {index}/{len(pending)} 个视频子任务")
         child_count = len(job_repository.children(claim.id, workspace_id=claim.workspace_id))
         if child_count:
             job_repository.mark_series_batch_waiting(claim, child_count=child_count)

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from backend.shared.filesystem import atomic_write_text
 from backend.video_summary.domain.models import Transcript, VideoAsset
+from backend.video_summary.generation.cancellation import GenerationCancellationContext
 from backend.video_summary.infrastructure.llm.litellm_note_generator import LiteLLMNoteGenerator
 from backend.video_summary.infrastructure.media_tools import FfmpegMediaProcessor
 from backend.video_summary.infrastructure.visual_frame_pool import build_or_load_visual_frame_pool
@@ -43,10 +44,10 @@ class ConcurrentAiSummaryRunner:
         self._note_image_min_gap_seconds = note_image_min_gap_seconds
         self._media_processor = media_processor
 
-    async def run(self, *, video: VideoAsset, transcript: Transcript, output_dir: Path, cache_dir: Path, template: str = "general", on_progress: Callable[[str, str], None] | None = None) -> None:
+    async def run(self, *, video: VideoAsset, transcript: Transcript, output_dir: Path, cache_dir: Path, template: str = "general", on_progress: Callable[[str, str], None] | None = None, cancellation: GenerationCancellationContext | None = None) -> None:
         _write_status(output_dir, "running")
         try:
-            await self._run(video=video, transcript=transcript, output_dir=output_dir, cache_dir=cache_dir, template=template, on_progress=on_progress)
+            await self._run(video=video, transcript=transcript, output_dir=output_dir, cache_dir=cache_dir, template=template, on_progress=on_progress, cancellation=cancellation)
         except asyncio.CancelledError:
             _write_status(output_dir, "cancelled")
             raise
@@ -56,7 +57,7 @@ class ConcurrentAiSummaryRunner:
         else:
             _write_status(output_dir, "ready")
 
-    async def _run(self, *, video: VideoAsset, transcript: Transcript, output_dir: Path, cache_dir: Path, template: str, on_progress: Callable[[str, str], None] | None = None) -> None:
+    async def _run(self, *, video: VideoAsset, transcript: Transcript, output_dir: Path, cache_dir: Path, template: str, on_progress: Callable[[str, str], None] | None = None, cancellation: GenerationCancellationContext | None = None) -> None:
         def report(stage: str, detail: str) -> None:
             if on_progress is not None:
                 on_progress(stage, detail)
@@ -70,6 +71,7 @@ class ConcurrentAiSummaryRunner:
                 max_input_images=self._max_input_images,
                 media_processor=self._media_processor,
                 on_progress=lambda done, total: report("sample_frames", f"正在选取视频画面（{done}/{total}）"),
+                cancellation=cancellation,
             )
             if self._multimodal_enabled
             else None

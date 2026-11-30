@@ -1185,27 +1185,71 @@ def _get_ai_summary_visual_evidence(workspace: VideoLibraryReader, series_id: st
     return reader(series_id, video_id) if callable(reader) else None
 
 
+_TRANSCRIPT_CHUNK_TARGET_CHARS = 260
+_TRANSCRIPT_CHUNK_MAX_SECONDS = 45.0
+_TRANSCRIPT_CHUNK_MAX_GAP_SECONDS = 5.0
+
+
 def _build_transcript_documents(transcript) -> list[RetrievalDocument]:
-    """把转写中每个 segment 转为一条 `transcript_chunk` 文档，metadata 含起止时间。"""
+    """把连续短字幕按语义长度与时间窗合并为 `transcript_chunk` 文档，保留首尾起止时间。
+
+    B 站自带字幕通常每 2~3 秒一条（每条仅 8~15 字），逐条裸切会让 1 小时视频产出
+    1500~2500 条极碎文档、触发数百次串行 Embedding 请求且语义残缺。合并为
+    约 260 字 / 45 秒窗口（遇 5 秒以上停顿断开）可减少约 10 倍向量数并提升召回质量。
+    """
     docs: list[RetrievalDocument] = []
-    for segment in transcript.segments:
+    chunk_texts: list[str] = []
+    chunk_chars = 0
+    chunk_start: float | None = None
+    chunk_end: float | None = None
+
+    def flush() -> None:
+        nonlocal chunk_texts, chunk_chars, chunk_start, chunk_end
+        if not chunk_texts or chunk_start is None or chunk_end is None:
+            chunk_texts, chunk_chars, chunk_start, chunk_end = [], 0, None, None
+            return
         docs.append(
             RetrievalDocument(
-                text=segment.text,
+                text=" ".join(chunk_texts),
                 metadata=_with_common_metadata(
                     {
-                    "doc_id": f"series:{transcript.series_id}:video:{transcript.video_id}:transcript:{segment.start_seconds}-{segment.end_seconds}",
-                    "series_id": transcript.series_id,
-                    "video_id": transcript.video_id,
-                    "title": transcript.title,
-                    "source_type": "transcript_chunk",
-                    "source_family": "transcript",
-                    "start_seconds": segment.start_seconds,
-                    "end_seconds": segment.end_seconds,
+                        "doc_id": f"series:{transcript.series_id}:video:{transcript.video_id}:transcript:{chunk_start}-{chunk_end}",
+                        "series_id": transcript.series_id,
+                        "video_id": transcript.video_id,
+                        "title": transcript.title,
+                        "source_type": "transcript_chunk",
+                        "source_family": "transcript",
+                        "start_seconds": chunk_start,
+                        "end_seconds": chunk_end,
                     }
                 ),
             )
         )
+        chunk_texts, chunk_chars, chunk_start, chunk_end = [], 0, None, None
+
+    for segment in transcript.segments:
+        text = str(segment.text).strip()
+        if not text:
+            continue
+        start = float(segment.start_seconds)
+        end = float(segment.end_seconds)
+        if chunk_texts and chunk_start is not None and chunk_end is not None:
+            gap = start - chunk_end
+            span = end - chunk_start
+            projected_chars = chunk_chars + 1 + len(text)
+            if (
+                gap > _TRANSCRIPT_CHUNK_MAX_GAP_SECONDS
+                or span > _TRANSCRIPT_CHUNK_MAX_SECONDS
+                or projected_chars > _TRANSCRIPT_CHUNK_TARGET_CHARS
+            ):
+                flush()
+        if chunk_start is None:
+            chunk_start = start
+        chunk_end = end
+        chunk_texts.append(text)
+        chunk_chars = chunk_chars + len(text) + (1 if len(chunk_texts) > 1 else 0)
+
+    flush()
     return docs
 
 

@@ -166,6 +166,7 @@ class LiteLLMCompletionGateway:
         response_format: dict[str, Any] | type[BaseModel] | None = None,
         max_tokens: int | None = None,
         timeout: float | None = None,
+        num_retries: int | None = None,
     ) -> str:
         """同步纯文本补全，返回模型输出（去除首尾空白）。
 
@@ -195,6 +196,7 @@ class LiteLLMCompletionGateway:
             response_format=response_format,
             max_tokens=max_tokens,
             timeout=timeout,
+            num_retries=num_retries,
             reasoning_effort=self._reasoning_effort,
         )
         call_id = new_ulid()
@@ -232,6 +234,7 @@ class LiteLLMCompletionGateway:
         response_format: dict[str, Any] | type[BaseModel] | None = None,
         max_tokens: int | None = None,
         timeout: float | None = None,
+        num_retries: int | None = None,
     ) -> str:
         """异步纯文本补全，返回模型输出（去除首尾空白）。
 
@@ -261,6 +264,7 @@ class LiteLLMCompletionGateway:
             response_format=response_format,
             max_tokens=max_tokens,
             timeout=timeout,
+            num_retries=num_retries,
             reasoning_effort=self._reasoning_effort,
         )
         call_id = new_ulid()
@@ -634,6 +638,7 @@ class LiteLLMCompletionGateway:
         temperature: float = 0,
         retries: int = 2,
         timeout: float | None = None,
+        num_retries: int | None = None,
         validation_context: dict[str, Any] | None = None,
         stop_retry_on: Callable[[Exception], bool] | None = None,
     ) -> StructuredResponseT:
@@ -682,6 +687,7 @@ class LiteLLMCompletionGateway:
                         temperature=temperature,
                         response_format=response_format,
                         timeout=timeout,
+                        num_retries=num_retries,
                     )
                     _remember_structured_mode(self._structured_mode_cache_key, mode_name)
                     break
@@ -782,6 +788,9 @@ def _dump_messages(messages: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     return [dict(message) for message in messages]
 
 
+_LONG_TIMEOUT_NO_SDK_RETRY_SECONDS = 180.0
+
+
 def _build_completion_request(
     *,
     model: str,
@@ -793,6 +802,7 @@ def _build_completion_request(
     response_format: dict[str, Any] | type[BaseModel] | None,
     max_tokens: int | None,
     timeout: float | None,
+    num_retries: int | None = None,
     reasoning_effort: str | None,
 ) -> dict[str, Any]:
     """构建 litellm completion 调用所需的请求参数字典。
@@ -800,6 +810,8 @@ def _build_completion_request(
     会自动跳过 ``None`` 的可选参数（``max_tokens``、``timeout``、
     ``reasoning_effort``）；若 reasoning_effort 不为空则设置
     ``allowed_openai_params`` 以允许 litellm 透传该参数。
+    对单次长超时请求（>=180s），默认透传 ``num_retries=0`` 避免底层 SDK
+    在超时后盲目重试 2 次拉长总等待并重复消耗 token。
 
     Args:
         model: 用户配置的模型名，命名空间由提供商解析。
@@ -811,6 +823,7 @@ def _build_completion_request(
         response_format: 可选的响应格式约束。
         max_tokens: 最大生成 token 数；若为 ``None`` 则省略该参数。
         timeout: 请求超时秒数；若为 ``None`` 则省略该参数。
+        num_retries: 底层 SDK/LiteLLM 重试次数；为 ``None`` 时长超时默认 0。
         reasoning_effort: 思考强度；若为 ``None`` 则省略。
 
     Returns:
@@ -830,6 +843,11 @@ def _build_completion_request(
         request["max_tokens"] = max_tokens
     if timeout is not None:
         request["timeout"] = timeout
+    resolved_retries = num_retries if num_retries is not None else (
+        0 if timeout is not None and timeout >= _LONG_TIMEOUT_NO_SDK_RETRY_SECONDS else None
+    )
+    if resolved_retries is not None:
+        request["num_retries"] = resolved_retries
     if reasoning_effort is not None:
         request["reasoning_effort"] = reasoning_effort
         request["allowed_openai_params"] = ["reasoning_effort"]

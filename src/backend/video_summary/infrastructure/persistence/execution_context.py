@@ -25,10 +25,17 @@ class ContentVersionConflictError(ValueError):
     """Generation input was edited before the candidate could be saved."""
 
 
+# Batch dispatchers only enqueue independent child jobs whose purpose is to update
+# those videos' content_version; pinning child input versions on the parent batch
+# causes a race where an early child finishing kills the parent mid-dispatch.
+_NON_CONTENT_DISPATCH_OPERATIONS = frozenset({"generate_series_batch"})
+
+
 @dataclass
 class ExecutionScope:
     claim: ClaimedJob
     input_versions: dict[str, int] = field(default_factory=dict)
+    track_versions: bool = True
 
 
 _claim: ContextVar[ExecutionScope | None] = ContextVar("execution_claim", default=None)
@@ -36,7 +43,8 @@ _claim: ContextVar[ExecutionScope | None] = ContextVar("execution_claim", defaul
 
 @contextmanager
 def bind_execution_claim(claim: ClaimedJob):
-    token = _claim.set(ExecutionScope(claim))
+    track_versions = getattr(claim, "operation", None) not in _NON_CONTENT_DISPATCH_OPERATIONS
+    token = _claim.set(ExecutionScope(claim, track_versions=track_versions))
     try:
         yield
     finally:
@@ -50,7 +58,7 @@ def current_execution_claim():
 
 def observe_video_version(video_id: str, version: int, *, published: bool = False):
     scope = _claim.get()
-    if scope is not None:
+    if scope is not None and scope.track_versions:
         if published:
             scope.input_versions[video_id] = version
         else:

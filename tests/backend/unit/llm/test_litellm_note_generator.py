@@ -201,6 +201,82 @@ def test_accepts_sparse_images_without_retry_and_preserves_image_limits(asynchro
     assert [citation.id for citation in note.citations] == ["1"]
 
 
+def test_accepts_rounded_and_in_segment_transcript_citation_timestamps() -> None:
+    transcript = VideoTranscriptDTO(
+        series_id="series-1",
+        video_id="video-1",
+        title="视频标题",
+        duration_seconds=300,
+        segments=[
+            TranscriptSegmentDTO(123.456, 127.890, "第一段重点"),
+            TranscriptSegmentDTO(200.123, 204.500, "第二段重点"),
+        ],
+    )
+    citations = _build_ai_summary_citations(
+        markdown="四舍五入时间[1]，段内时间[2]，边界容差内[3]。",
+        citations=[
+            AiSummaryCitationPayload(citation_id=1, source_type="transcript", timestamp_seconds=123.5),
+            AiSummaryCitationPayload(citation_id=2, source_type="transcript", timestamp_seconds=125.0),
+            AiSummaryCitationPayload(citation_id=3, source_type="transcript", timestamp_seconds=206.0),
+        ],
+        transcript=transcript,
+        visual_evidence=[],
+    )
+    assert [c.slots[0].start_seconds for c in citations] == [123.456, 123.456, 200.123]
+
+
+def test_ignores_years_code_spans_and_markdown_links_and_keeps_repeated_citations() -> None:
+    transcript = VideoTranscriptDTO(
+        "series-1",
+        "video-1",
+        "2027年江苏省考复盘",
+        60,
+        [TranscriptSegmentDTO(10.0, 15.0, "增长率公式")],
+    )
+    note = _to_generated_note(
+        payload=AiSummaryPayload(
+            markdown="[2027] 年真题见 [1](https://example.com)，代码 `arr[1]` 中索引不变；核心结论[1]，再次引用[1]。",
+            citations=[
+                AiSummaryCitationPayload(citation_id=1, source_type="transcript", timestamp_seconds=12.0),
+                AiSummaryCitationPayload(citation_id=2, source_type="transcript", timestamp_seconds=10.0),
+            ],
+        ),
+        transcript=transcript,
+        allowed_timestamps=(),
+        note_visual_mode="off",
+        note_max_images=0,
+        note_image_min_gap_seconds=0,
+    )
+    assert note.content == "[2027] 年真题见 [1](https://example.com)，代码 `arr[1]` 中索引不变；核心结论[1]，再次引用[1]。"
+    assert [c.id for c in note.citations] == ["1"]
+
+
+def test_degraded_citations_preserve_repeated_valid_marker_and_year_brackets() -> None:
+    transcript = VideoTranscriptDTO(
+        "series-1",
+        "video-1",
+        "视频",
+        60,
+        [TranscriptSegmentDTO(10.0, 15.0, "真实内容")],
+    )
+    note = _to_generated_note_with_degraded_citations(
+        payload=AiSummaryPayload(
+            markdown="[2027] 事实一[2]，事实二复用[2]，无效时间[3]。",
+            citations=[
+                AiSummaryCitationPayload(citation_id=2, source_type="transcript", timestamp_seconds=11.0),
+                AiSummaryCitationPayload(citation_id=3, source_type="transcript", timestamp_seconds=50.0),
+            ],
+        ),
+        transcript=transcript,
+        allowed_timestamps=(),
+        note_visual_mode="off",
+        note_max_images=0,
+        note_image_min_gap_seconds=0,
+    )
+    assert note.content == "[2027] 事实一[1]，事实二复用[1]，无效时间。"
+    assert [c.id for c in note.citations] == ["1"]
+
+
 class _SequencedGateway:
     def __init__(self, payloads: list[AiSummaryPayload]) -> None:
         self._payloads = iter(payloads)

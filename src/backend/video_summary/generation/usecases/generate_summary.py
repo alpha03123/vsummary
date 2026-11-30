@@ -553,7 +553,24 @@ class GenerateVideoSummary:
         cancellation: GenerationCancellationContext | None,
     ) -> asyncio.Task[None]:
         from backend.video_summary.generation.cancellation import cancellable_await
-        request = self._ai_summary_runner(video=video, transcript=transcript, output_dir=output_dir, on_progress=on_progress, cache_dir=cache_dir, template=template)
+        import inspect
+
+        kwargs: dict[str, object] = {
+            "video": video,
+            "transcript": transcript,
+            "output_dir": output_dir,
+            "on_progress": on_progress,
+            "cache_dir": cache_dir,
+            "template": template,
+        }
+        if cancellation is not None:
+            try:
+                params = inspect.signature(self._ai_summary_runner).parameters
+            except (TypeError, ValueError):
+                params = {}
+            if "cancellation" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+                kwargs["cancellation"] = cancellation
+        request = self._ai_summary_runner(**kwargs)
         task = asyncio.create_task(cancellable_await(request, cancellation) if cancellation else request)
         self._ai_summary_tasks.add(task)
 

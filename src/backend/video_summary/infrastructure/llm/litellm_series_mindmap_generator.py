@@ -82,8 +82,9 @@ class LiteLLMSeriesMindmapGenerator(SeriesMindmapGenerator):
         payload = await self._gateway.acomplete_structured(
             [{"role": "user", "content": prompt}],
             response_model=response_model,
-            retries=3,
+            retries=2,
             timeout=300,
+            num_retries=0,
         )
         if isinstance(payload, FlatMindmapPayload):
             return payload.to_tree().model_dump()

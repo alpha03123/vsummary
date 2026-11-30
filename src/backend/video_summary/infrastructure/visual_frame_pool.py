@@ -6,20 +6,28 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from collections.abc import Callable
 import json
+import logging
 import math
 import os
 from pathlib import Path
+import re
 import shutil
+import subprocess
 from threading import BoundedSemaphore, Lock
 
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 from backend.shared.filesystem import atomic_write_text
+from backend.video_summary.generation.cancellation import GenerationCancellationContext, ProcessHandle
 from backend.video_summary.generation.ports import NoVideoFramesError
 from backend.video_summary.generation.stage_cache import video_fingerprint
-from backend.video_summary.infrastructure.media_tools import FfmpegMediaProcessor
+from backend.video_summary.infrastructure.media_tools import FfmpegMediaProcessor, _cached_has_video_stream
 
 
+LOGGER = logging.getLogger(__name__)
+_PTS_TIME_PATTERN = re.compile(r"pts_time:([0-9]+(?:\.[0-9]+)?)")
+_SHORT_VIDEO_UNIFORM_STREAM_MAX_SECONDS = 300.0
+_STREAM_SCALE_FILTER = "scale=320:180:force_original_aspect_ratio=decrease"
 GRID_COLUMNS = 3
 GRID_ROWS = 3
 TILES_PER_GRID = GRID_COLUMNS * GRID_ROWS
@@ -48,6 +56,7 @@ def build_or_load_visual_frame_pool(
     max_input_images: int,
     media_processor: FfmpegMediaProcessor | None = None,
     on_progress: Callable[[int, int], None] | None = None,
+    cancellation: GenerationCancellationContext | None = None,
 ) -> VisualFramePool:
     """构建或复用按视频时间均匀覆盖的九宫格帧池。"""
     if max_input_images <= 0:
@@ -62,6 +71,7 @@ def build_or_load_visual_frame_pool(
             max_input_images=max_input_images,
             processor=processor,
             on_progress=on_progress,
+            cancellation=cancellation,
         )
 
 
@@ -72,6 +82,7 @@ def _build_or_load_visual_frame_pool(
     max_input_images: int,
     processor: FfmpegMediaProcessor,
     on_progress: Callable[[int, int], None] | None = None,
+    cancellation: GenerationCancellationContext | None = None,
 ) -> VisualFramePool:
     manifest_path = pool_dir / "manifest.json"
     raw_dir = pool_dir / "raw"
@@ -89,6 +100,7 @@ def _build_or_load_visual_frame_pool(
             processor=processor,
             fingerprint=fingerprint,
             on_progress=on_progress,
+            cancellation=cancellation,
         )
 
 
@@ -100,27 +112,39 @@ def _sample_visual_frame_pool(
     processor: FfmpegMediaProcessor,
     fingerprint: str,
     on_progress: Callable[[int, int], None] | None,
+    cancellation: GenerationCancellationContext | None = None,
 ) -> VisualFramePool:
     manifest_path = pool_dir / "manifest.json"
     raw_dir = pool_dir / "raw"
     try:
         duration = processor.probe_duration(video_path)
         timestamps = _candidate_timestamps(duration, max_input_images * TILES_PER_GRID)
-        raw_frames: list[tuple[float, Path]] = []
-        for index, timestamp in enumerate(timestamps, start=1):
-            filename = f"{timestamp:.3f}".rstrip("0").rstrip(".") + ".jpg"
-            target = raw_dir / filename
-            try:
-                processor.extract_frame(video_path, timestamp, target)
-            except NoVideoFramesError:
+        target_count = len(timestamps)
+        raw_frames: list[tuple[float, Path]] | None = None
+
+        if type(processor) is FfmpegMediaProcessor and duration >= 5.0 and target_count >= 4:
+            if not _cached_has_video_stream(video_path):
                 return VisualFramePool(image_paths=[], timestamps_by_image=[])
-            except Exception:
-                continue
-            finally:
-                if on_progress is not None:
-                    on_progress(index, len(timestamps))
-            if target.is_file() and _is_distinct_frame(target, raw_frames[-1][1] if raw_frames else None):
-                raw_frames.append((timestamp, target))
+            raw_frames = _sample_via_streaming_ffmpeg(
+                video_path=video_path,
+                duration=duration,
+                target_count=target_count,
+                raw_dir=raw_dir,
+                cancellation=cancellation,
+                on_progress=on_progress,
+            )
+
+        if raw_frames is None:
+            raw_frames = _sample_via_per_frame_seek(
+                video_path=video_path,
+                timestamps=timestamps,
+                raw_dir=raw_dir,
+                processor=processor,
+                cancellation=cancellation,
+                on_progress=on_progress,
+            )
+            if raw_frames is None:
+                return VisualFramePool(image_paths=[], timestamps_by_image=[])
 
         grid_dir = pool_dir / "grids"
         image_paths: list[Path] = []
@@ -149,6 +173,225 @@ def _sample_visual_frame_pool(
         return VisualFramePool(image_paths=image_paths, timestamps_by_image=timestamps_by_image)
     finally:
         _remove_raw_frames(raw_dir)
+
+
+def _sample_via_streaming_ffmpeg(
+    *,
+    video_path: Path,
+    duration: float,
+    target_count: int,
+    raw_dir: Path,
+    cancellation: GenerationCancellationContext | None,
+    on_progress: Callable[[int, int], None] | None,
+) -> list[tuple[float, Path]] | None:
+    """单进程流式抽低分辨率缩略图：优先 `-discard nokey` 关键帧扫描，短视频稀疏时回退单遍低帧率扫描。"""
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    keyframe_candidates = _extract_keyframe_thumbnails(
+        video_path=video_path,
+        duration=duration,
+        target_count=target_count,
+        raw_dir=raw_dir,
+        cancellation=cancellation,
+    )
+    min_expected = max(4, min(target_count // 3, int(duration / 15.0)))
+    candidates: list[tuple[float, Path]] = []
+    if len(keyframe_candidates) >= min_expected:
+        candidates = _subsample_candidates(keyframe_candidates, target_count)
+    elif duration <= _SHORT_VIDEO_UNIFORM_STREAM_MAX_SECONDS:
+        _clear_dir(raw_dir)
+        uniform_candidates = _extract_uniform_thumbnails(
+            video_path=video_path,
+            duration=duration,
+            target_count=target_count,
+            raw_dir=raw_dir,
+            cancellation=cancellation,
+        )
+        if uniform_candidates:
+            candidates = _subsample_candidates(uniform_candidates, target_count)
+
+    if not candidates:
+        _clear_dir(raw_dir)
+        return None
+
+    distinct: list[tuple[float, Path]] = []
+    for timestamp, path in candidates:
+        if path.is_file() and _is_distinct_frame(path, distinct[-1][1] if distinct else None):
+            distinct.append((timestamp, path))
+    if on_progress is not None:
+        on_progress(target_count, target_count)
+    return distinct
+
+
+def _sample_via_per_frame_seek(
+    *,
+    video_path: Path,
+    timestamps: list[float],
+    raw_dir: Path,
+    processor: FfmpegMediaProcessor,
+    cancellation: GenerationCancellationContext | None,
+    on_progress: Callable[[int, int], None] | None,
+) -> list[tuple[float, Path]] | None:
+    raw_frames: list[tuple[float, Path]] = []
+    total = len(timestamps)
+    progress_step = max(1, total // 6)
+    is_native_ffmpeg = type(processor) is FfmpegMediaProcessor
+    for index, timestamp in enumerate(timestamps, start=1):
+        if cancellation is not None and cancellation.cancel_requested:
+            raise InterruptedError("生成已取消")
+        filename = f"{timestamp:.3f}".rstrip("0").rstrip(".") + ".jpg"
+        target = raw_dir / filename
+        try:
+            if is_native_ffmpeg and cancellation is not None:
+                processor.extract_frame(video_path, timestamp, target, cancellation=cancellation)
+            else:
+                processor.extract_frame(video_path, timestamp, target)
+        except NoVideoFramesError:
+            return None
+        except InterruptedError:
+            raise
+        except Exception:
+            continue
+        finally:
+            if on_progress is not None and (index == 1 or index == total or index % progress_step == 0):
+                on_progress(index, total)
+        if target.is_file() and _is_distinct_frame(target, raw_frames[-1][1] if raw_frames else None):
+            raw_frames.append((timestamp, target))
+    return raw_frames
+
+
+def _run_streaming_ffmpeg(
+    command: list[str],
+    *,
+    timeout_seconds: float,
+    cancellation: GenerationCancellationContext | None,
+) -> tuple[int, str]:
+    if cancellation is not None and cancellation.cancel_requested:
+        raise InterruptedError("生成已取消")
+    proc = subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    stderr_bytes = b""
+    handle = ProcessHandle(_proc=proc) if cancellation is not None else None
+    if handle is not None and cancellation is not None:
+        cancellation.register(handle)
+    try:
+        try:
+            _, stderr_bytes = proc.communicate(timeout=timeout_seconds)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            LOGGER.warning("streaming frame pool ffmpeg timed out after %.1fs", timeout_seconds)
+            return -1, ""
+    finally:
+        if handle is not None and cancellation is not None:
+            cancellation.unregister(handle)
+    if cancellation is not None and cancellation.cancel_requested:
+        raise InterruptedError("生成已取消")
+    return proc.returncode, (stderr_bytes or b"").decode("utf-8", errors="replace")
+
+
+def _extract_keyframe_thumbnails(
+    *,
+    video_path: Path,
+    duration: float,
+    target_count: int,
+    raw_dir: Path,
+    cancellation: GenerationCancellationContext | None,
+) -> list[tuple[float, Path]]:
+    min_gap = max(0.5, (duration / max(1, target_count)) * 0.75)
+    command = [
+        "ffmpeg",
+        "-v",
+        "info",
+        "-nostdin",
+        "-y",
+        "-threads",
+        "1",
+        "-discard",
+        "nokey",
+        "-i",
+        str(video_path),
+        "-vf",
+        f"select='eq(pict_type,I)*if(isnan(prev_selected_t),1,gte(t-prev_selected_t,{min_gap:.3f}))',{_STREAM_SCALE_FILTER},showinfo",
+        "-vsync",
+        "vfr",
+        "-q:v",
+        "5",
+        str(raw_dir / "kf-%05d.jpg"),
+    ]
+    timeout_seconds = min(180.0, max(60.0, duration * 0.15))
+    returncode, stderr = _run_streaming_ffmpeg(command, timeout_seconds=timeout_seconds, cancellation=cancellation)
+    if returncode != 0:
+        return []
+    timestamps = [round(float(match), 3) for match in _PTS_TIME_PATTERN.findall(stderr)]
+    files = sorted(raw_dir.glob("kf-*.jpg"))
+    if not files:
+        return []
+    last = max(0.0, duration - 0.5)
+    return [
+        (timestamps[idx] if idx < len(timestamps) else round(min(last, idx * min_gap), 3), file_path)
+        for idx, file_path in enumerate(files)
+    ]
+
+
+def _extract_uniform_thumbnails(
+    *,
+    video_path: Path,
+    duration: float,
+    target_count: int,
+    raw_dir: Path,
+    cancellation: GenerationCancellationContext | None,
+) -> list[tuple[float, Path]]:
+    last = max(0.0, duration - 1.0)
+    step = max(0.5, last / max(1, target_count - 1))
+    command = [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-nostdin",
+        "-y",
+        "-threads",
+        "1",
+        "-i",
+        str(video_path),
+        "-vf",
+        f"fps=1/{step:.6f},{_STREAM_SCALE_FILTER}",
+        "-q:v",
+        "5",
+        str(raw_dir / "uf-%05d.jpg"),
+    ]
+    timeout_seconds = min(120.0, max(45.0, duration * 0.6))
+    returncode, _ = _run_streaming_ffmpeg(command, timeout_seconds=timeout_seconds, cancellation=cancellation)
+    if returncode != 0:
+        return []
+    files = sorted(raw_dir.glob("uf-*.jpg"))
+    if not files:
+        return []
+    return [(round(min(last, idx * step), 3), file_path) for idx, file_path in enumerate(files)]
+
+
+def _subsample_candidates(candidates: list[tuple[float, Path]], target_count: int) -> list[tuple[float, Path]]:
+    if len(candidates) <= target_count:
+        return candidates
+    if target_count == 1:
+        return [candidates[0]]
+    last_index = len(candidates) - 1
+    chosen = [round(i * last_index / (target_count - 1)) for i in range(target_count)]
+    return [candidates[idx] for idx in chosen]
+
+
+def _clear_dir(directory: Path) -> None:
+    if not directory.exists():
+        return
+    for item in directory.iterdir():
+        if item.is_file():
+            item.unlink(missing_ok=True)
 
 
 def _pool_lock(pool_dir: Path) -> Lock:

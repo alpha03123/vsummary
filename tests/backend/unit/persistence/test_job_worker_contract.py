@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.video_summary.infrastructure.persistence.job_repository import ClaimedJob
+from backend.video_summary.infrastructure.persistence.job_repository import ClaimedJob, JobLeaseLostError
 from backend.video_summary.infrastructure.persistence.job_worker import SqlJobWorker, WorkerOptions
 
 
@@ -117,6 +117,70 @@ class JobWorkerContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(repository.cancelled_details, ["任务已取消"])
         self.assertEqual(repository.failed, [])
 
+    async def test_heartbeat_tolerates_transient_errors_and_recovers(self) -> None:
+        class _FlakyHeartbeatRepo(_Repository):
+            def __init__(self) -> None:
+                super().__init__()
+                self.renew_calls = 0
+
+            def renew_lease(self, _claim, *, lease_seconds: int):
+                del lease_seconds
+                self.renew_calls += 1
+                if self.renew_calls <= 2:
+                    raise RuntimeError("transient mysql lock timeout")
+                return datetime.now(timezone.utc)
+
+        repository = _FlakyHeartbeatRepo()
+
+        async def handler(_claim, _reporter) -> None:
+            await asyncio.sleep(0.18)
+
+        worker = SqlJobWorker(
+            repository=repository,
+            get_execution_services=lambda _ws: make_workspace_services(job_operation_handlers={"custom": handler}),
+            options=WorkerOptions(
+                worker_id="worker",
+                operation_filter=frozenset({"custom"}),
+                heartbeat_seconds=0.04,
+                lease_seconds=1,
+            ),
+        )
+        claim = ClaimedJob(
+            id="job", workspace_id="workspace", resource_type="video", resource_id="video", operation="custom",
+            request_payload={}, attempt_no=1, worker_id="worker", lease_token="token", lease_expires_at=datetime.now(timezone.utc),
+        )
+        await worker._execute(claim)
+        self.assertGreaterEqual(repository.renew_calls, 3)
+        self.assertEqual(repository.succeeded, ["任务已完成"])
+
+    async def test_heartbeat_cancels_immediately_on_lease_lost(self) -> None:
+        class _LostLeaseRepo(_Repository):
+            def renew_lease(self, _claim, *, lease_seconds: int):
+                del lease_seconds
+                raise JobLeaseLostError("lease stolen")
+
+        repository = _LostLeaseRepo()
+
+        async def handler(_claim, _reporter) -> None:
+            await asyncio.sleep(2.0)
+
+        worker = SqlJobWorker(
+            repository=repository,
+            get_execution_services=lambda _ws: make_workspace_services(job_operation_handlers={"custom": handler}),
+            options=WorkerOptions(
+                worker_id="worker",
+                operation_filter=frozenset({"custom"}),
+                heartbeat_seconds=0.04,
+                lease_seconds=1,
+            ),
+        )
+        claim = ClaimedJob(
+            id="job", workspace_id="workspace", resource_type="video", resource_id="video", operation="custom",
+            request_payload={}, attempt_no=1, worker_id="worker", lease_token="token", lease_expires_at=datetime.now(timezone.utc),
+        )
+        with self.assertRaises(JobLeaseLostError):
+            await asyncio.wait_for(worker._execute(claim), 0.5)
+
 
 class _QueuedRepository(_Repository):
     def __init__(self, count):
@@ -211,3 +275,48 @@ def test_worker_resize_grows_immediately_and_retires_after_running_jobs_finish()
     assert len(repository.succeeded) == 5
     assert repository.failed == []
     assert repository.cancelled_details == []
+
+
+def test_series_batch_execution_scope_does_not_pin_child_video_versions() -> None:
+    from backend.video_summary.infrastructure.persistence.execution_context import (
+        _claim,
+        bind_execution_claim,
+        observe_video_version,
+    )
+
+    batch_claim = ClaimedJob(
+        id="batch-1",
+        workspace_id="ws",
+        resource_type="series",
+        resource_id="series-1",
+        operation="generate_series_batch",
+        request_payload={},
+        attempt_no=1,
+        worker_id="worker",
+        lease_token="token",
+        lease_expires_at=datetime.now(timezone.utc),
+    )
+    with bind_execution_claim(batch_claim):
+        observe_video_version("video-1", 0)
+        observe_video_version("video-2", 0)
+        scope = _claim.get()
+        assert scope is not None
+        assert scope.input_versions == {}
+
+    video_claim = ClaimedJob(
+        id="video-job-1",
+        workspace_id="ws",
+        resource_type="video",
+        resource_id="video-1",
+        operation="generate_summary",
+        request_payload={},
+        attempt_no=1,
+        worker_id="worker",
+        lease_token="token",
+        lease_expires_at=datetime.now(timezone.utc),
+    )
+    with bind_execution_claim(video_claim):
+        observe_video_version("video-1", 0)
+        scope = _claim.get()
+        assert scope is not None
+        assert scope.input_versions == {"video-1": 0}

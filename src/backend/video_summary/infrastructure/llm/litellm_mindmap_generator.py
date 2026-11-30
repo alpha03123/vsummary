@@ -94,8 +94,9 @@ class LiteLLMMindmapGenerator(MindmapGenerator):
         payload = await self._gateway.acomplete_structured(
             [{"role": "user", "content": message_content}],
             response_model=response_model,
-            retries=3,
-            timeout=120,
+            retries=2,
+            timeout=300,
+            num_retries=0,
         )
         if isinstance(payload, FlatMindmapPayload):
             return payload.to_tree().model_dump()
@@ -124,10 +125,11 @@ def build_mindmap_prompt(
         渲染完成的提示词字符串。
     """
     truncated = transcript_text[:3000] if transcript_text else ""
+    compact_summary = _strip_mindmap_irrelevant_fields(summary_data)
     prompt = MINDMAP_PROMPT_TEMPLATE.format(
         title=title,
         duration_seconds=int(duration_seconds),
-        summary_json=json.dumps(summary_data, ensure_ascii=False, indent=2),
+        summary_json=json.dumps(compact_summary, ensure_ascii=False, separators=(",", ":")),
         transcript_text=truncated,
     )
     if visual_evidence_text.strip():
@@ -148,6 +150,23 @@ def build_mindmap_prompt(
             "不要输出 children 字段。\n"
         )
     return prompt
+
+
+_MINDMAP_IGNORED_CHAPTER_FIELDS = frozenset({"image_filename", "image_timestamp_seconds"})
+
+
+def _strip_mindmap_irrelevant_fields(summary_data: dict[str, object]) -> dict[str, object]:
+    """无损剥离导图用不到的章节截图元信息，保留全部摘要正文与要点。"""
+    cleaned = dict(summary_data)
+    chapters = cleaned.get("chapters")
+    if isinstance(chapters, list):
+        cleaned["chapters"] = [
+            {key: value for key, value in chapter.items() if key not in _MINDMAP_IGNORED_CHAPTER_FIELDS}
+            if isinstance(chapter, dict)
+            else chapter
+            for chapter in chapters
+        ]
+    return cleaned
 
 
 def _validate_max_depth(max_depth: int) -> None:

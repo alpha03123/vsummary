@@ -53,7 +53,8 @@ class FfmpegMediaProcessorTests(unittest.TestCase):
         class FakeProcess:
             returncode = -22
 
-            def communicate(self) -> tuple[None, bytes]:
+            def communicate(self, timeout: float | None = None) -> tuple[None, bytes]:
+                del timeout
                 return None, b"Invalid duration for option ss: nan"
 
         def fake_popen(command: list[str], **kwargs: Any) -> FakeProcess:
@@ -78,6 +79,32 @@ class FfmpegMediaProcessorTests(unittest.TestCase):
         self.assertIn("-update", command)
         self.assertIs(popen_calls[0]["kwargs"]["stderr"], subprocess.PIPE)
         self.assertEqual(log_exception.call_args.kwargs["extra"]["stderr"], "Invalid duration for option ss: nan")
+
+    def test_extract_frame_kills_process_and_raises_timeout_on_hang(self) -> None:
+        killed: list[bool] = []
+
+        class HangingProcess:
+            returncode = -9
+
+            def communicate(self, timeout: float | None = None) -> tuple[None, bytes]:
+                if not killed:
+                    raise subprocess.TimeoutExpired(cmd=["ffmpeg"], timeout=timeout or 1.0)
+                return None, b""
+
+            def kill(self) -> None:
+                killed.append(True)
+
+        with (
+            patch(
+                "backend.video_summary.infrastructure.media_tools.subprocess.run",
+                return_value=CompletedProcess(args=[], returncode=0, stdout="0\n"),
+            ),
+            patch("backend.video_summary.infrastructure.media_tools.subprocess.Popen", return_value=HangingProcess()),
+        ):
+            with self.assertRaises(TimeoutError):
+                FfmpegMediaProcessor().extract_frame(Path("input.mp4"), 12.5, Path("chapter.jpg"), timeout_seconds=0.5)
+
+        self.assertEqual([True], killed)
 
     def test_extract_audio_reports_missing_audio_stream_without_running_ffmpeg(self) -> None:
         with (

@@ -33,6 +33,11 @@ from backend.video_summary.library.usecases.ai_notes import constrain_ai_note_im
 
 # 笔记属于创作型任务：温度略高于 0，避免模型挑最保守的写法导致句式死板、篇幅偏短。
 NOTE_TEMPERATURE = 0.3
+_TRANSCRIPT_SEGMENT_BOUNDARY_TOLERANCE_SECONDS = 0.5
+_TRANSCRIPT_NEAREST_TOLERANCE_SECONDS = 2.0
+_MAX_IMPLICIT_CITATION_MARKER_ID = 99
+_CODE_SPAN_OR_FENCE_RE = re.compile(r"(```[\s\S]*?```|`[^`\n]+`)")
+_CITATION_MARKER_RE = re.compile(r"\[(\d+)\](?!\()")
 
 
 class AiSummaryEvidencePayload(BaseModel):
@@ -359,33 +364,89 @@ def _resolve_visual_evidence_timestamp(value: float, allowed: tuple[float, ...])
     return candidate if abs(candidate - value) <= 1.0 else None
 
 
+def _iter_non_code_segments(markdown: str):
+    cursor = 0
+    for match in _CODE_SPAN_OR_FENCE_RE.finditer(markdown):
+        if match.start() > cursor:
+            yield False, markdown[cursor:match.start()]
+        yield True, match.group(0)
+        cursor = match.end()
+    if cursor < len(markdown):
+        yield False, markdown[cursor:]
+
+
+def _is_citation_marker_candidate(citation_id: int, declared_ids: set[int]) -> bool:
+    return citation_id in declared_ids or 1 <= citation_id <= _MAX_IMPLICIT_CITATION_MARKER_ID
+
+
+def _find_citation_marker_counts(markdown: str, declared_ids: set[int]) -> dict[int, int]:
+    counts: dict[int, int] = {}
+    for is_code, segment in _iter_non_code_segments(markdown):
+        if is_code:
+            continue
+        for match in _CITATION_MARKER_RE.finditer(segment):
+            citation_id = int(match.group(1))
+            if _is_citation_marker_candidate(citation_id, declared_ids):
+                counts[citation_id] = counts.get(citation_id, 0) + 1
+    return counts
+
+
+def _replace_citation_markers(
+    markdown: str,
+    declared_ids: set[int],
+    replace_fn,
+) -> str:
+    parts: list[str] = []
+    for is_code, segment in _iter_non_code_segments(markdown):
+        if is_code:
+            parts.append(segment)
+            continue
+
+        def _sub(match: re.Match[str]) -> str:
+            citation_id = int(match.group(1))
+            if not _is_citation_marker_candidate(citation_id, declared_ids):
+                return match.group(0)
+            return replace_fn(citation_id)
+
+        parts.append(_CITATION_MARKER_RE.sub(_sub, segment))
+    return "".join(parts)
+
+
 def _drop_unverified_visual_citations(
     *,
     markdown: str,
     citations: list[AiSummaryCitationPayload],
     visual_evidence: list[AiSummaryVisualEvidenceDTO],
 ) -> tuple[str, list[AiSummaryCitationPayload]]:
-    """Remove model-only visual references instead of rejecting the whole note."""
+    """Remove model-only visual references and unused declarations without rejecting the note."""
 
+    declared_ids = {citation.citation_id for citation in citations}
+    marker_counts = _find_citation_marker_counts(markdown, declared_ids)
     retained = [
         citation
         for citation in citations
-        if citation.source_type != "visual" or _resolve_visual_evidence(citation.timestamp_seconds, visual_evidence) is not None
+        if marker_counts.get(citation.citation_id, 0) >= 1
+        and (
+            citation.source_type != "visual"
+            or _resolve_visual_evidence(citation.timestamp_seconds, visual_evidence) is not None
+        )
     ]
     retained_ids = {citation.citation_id for citation in retained}
     renumbered_ids = {citation_id: index for index, citation_id in enumerate(sorted(retained_ids), start=1)}
+    dropped_declared_ids = declared_ids - retained_ids
 
-    def replace_marker(match: re.Match[str]) -> str:
-        citation_id = int(match.group(1))
-        if citation_id not in retained_ids:
+    def replace_marker(citation_id: int) -> str:
+        if citation_id in retained_ids:
+            return f"[{renumbered_ids[citation_id]}]"
+        if citation_id in dropped_declared_ids:
             return ""
-        return f"[{renumbered_ids[citation_id]}]"
+        return f"[{citation_id}]"
 
     normalized_citations = [
         citation.model_copy(update={"citation_id": renumbered_ids[citation.citation_id]})
         for citation in retained
     ]
-    return re.sub(r"\[(\d+)\]", replace_marker, markdown), normalized_citations
+    return _replace_citation_markers(markdown, declared_ids, replace_marker), normalized_citations
 
 
 def _drop_unverified_citations(
@@ -395,7 +456,7 @@ def _drop_unverified_citations(
     transcript: VideoTranscriptDTO,
     visual_evidence: list[AiSummaryVisualEvidenceDTO],
 ) -> tuple[str, list[AiSummaryCitationPayload]]:
-    """Remove unusable citation markers while retaining verified sources."""
+    """Remove unusable citation markers while retaining verified sources (including repeated markers)."""
 
     declared_by_id: dict[int, AiSummaryCitationPayload] = {}
     duplicate_ids: set[int] = set()
@@ -404,30 +465,27 @@ def _drop_unverified_citations(
             duplicate_ids.add(citation.citation_id)
         else:
             declared_by_id[citation.citation_id] = citation
-    marker_counts: dict[int, int] = {}
-    for match in re.finditer(r"\[(\d+)\]", markdown):
-        citation_id = int(match.group(1))
-        marker_counts[citation_id] = marker_counts.get(citation_id, 0) + 1
+    declared_ids = set(declared_by_id)
+    marker_counts = _find_citation_marker_counts(markdown, declared_ids)
 
     retained_ids = {
         citation_id
         for citation_id, citation in declared_by_id.items()
         if citation_id >= 1
         and citation_id not in duplicate_ids
-        and marker_counts.get(citation_id) == 1
+        and marker_counts.get(citation_id, 0) >= 1
         and _citation_is_verified(citation, transcript, visual_evidence)
     }
     renumbered_ids = {citation_id: index for index, citation_id in enumerate(sorted(retained_ids), start=1)}
 
-    def replace_marker(match: re.Match[str]) -> str:
-        citation_id = int(match.group(1))
+    def replace_marker(citation_id: int) -> str:
         return f"[{renumbered_ids[citation_id]}]" if citation_id in retained_ids else ""
 
     normalized_citations = [
         declared_by_id[citation_id].model_copy(update={"citation_id": renumbered_ids[citation_id]})
         for citation_id in sorted(retained_ids)
     ]
-    return re.sub(r"\[(\d+)\]", replace_marker, markdown), normalized_citations
+    return _replace_citation_markers(markdown, declared_ids, replace_marker), normalized_citations
 
 
 def _citation_is_verified(
@@ -449,8 +507,8 @@ def _build_ai_summary_citations(
     transcript: VideoTranscriptDTO,
     visual_evidence: list[AiSummaryVisualEvidenceDTO],
 ) -> list[CitationReference]:
-    marker_ids = {int(value) for value in re.findall(r"\[(\d+)\]", markdown)}
     declared_ids = {item.citation_id for item in citations}
+    marker_ids = set(_find_citation_marker_counts(markdown, declared_ids))
     if marker_ids != declared_ids:
         raise ValueError("AI 概括正文中的引用角标必须与 citations 一一对应。")
     if len(citations) != len(declared_ids):
@@ -523,8 +581,21 @@ def _build_ai_summary_citations(
 def _resolve_transcript_segment(timestamp: float, transcript: VideoTranscriptDTO):
     if not transcript.segments:
         return None
-    candidate = min(transcript.segments, key=lambda segment: abs(segment.start_seconds - timestamp))
-    return candidate if abs(candidate.start_seconds - timestamp) <= 0.01 else None
+    containing = [
+        segment
+        for segment in transcript.segments
+        if segment.start_seconds - _TRANSCRIPT_SEGMENT_BOUNDARY_TOLERANCE_SECONDS
+        <= timestamp
+        <= segment.end_seconds + _TRANSCRIPT_SEGMENT_BOUNDARY_TOLERANCE_SECONDS
+    ]
+    if containing:
+        return min(containing, key=lambda segment: abs(segment.start_seconds - timestamp))
+    candidate = min(
+        transcript.segments,
+        key=lambda segment: min(abs(timestamp - segment.start_seconds), abs(timestamp - segment.end_seconds)),
+    )
+    distance = min(abs(timestamp - candidate.start_seconds), abs(timestamp - candidate.end_seconds))
+    return candidate if distance <= _TRANSCRIPT_NEAREST_TOLERANCE_SECONDS else None
 
 
 def _resolve_visual_evidence(timestamp: float, evidence: list[AiSummaryVisualEvidenceDTO]) -> AiSummaryVisualEvidenceDTO | None:

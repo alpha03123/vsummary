@@ -19,6 +19,30 @@ from backend.video_summary.generation.ports import NoTranscribableAudioError, No
 
 
 LOGGER = logging.getLogger(__name__)
+_DEFAULT_FRAME_EXTRACT_TIMEOUT_SECONDS = 30.0
+
+
+def _communicate_process(
+    proc: subprocess.Popen[bytes],
+    *,
+    timeout_seconds: float | None = None,
+    operation: str = "ffmpeg",
+    video_path: Path | None = None,
+) -> bytes:
+    try:
+        if timeout_seconds is None:
+            _, stderr = proc.communicate()
+        else:
+            _, stderr = proc.communicate(timeout=timeout_seconds)
+    except subprocess.TimeoutExpired as error:
+        proc.kill()
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        target = f"：{video_path.name}" if video_path is not None else ""
+        raise TimeoutError(f"ffmpeg {operation} 超时（>{timeout_seconds:g}s）{target}") from error
+    return stderr or b""
 
 
 class FfmpegMediaProcessor:
@@ -135,6 +159,7 @@ class FfmpegMediaProcessor:
         timestamp_seconds: float,
         output_path: Path,
         cancellation: GenerationCancellationContext | None = None,
+        timeout_seconds: float | None = _DEFAULT_FRAME_EXTRACT_TIMEOUT_SECONDS,
     ) -> Path:
         """用 ffmpeg 在指定时间点抽取 JPEG 图片。"""
         if timestamp_seconds < 0:
@@ -173,11 +198,21 @@ class FfmpegMediaProcessor:
             handle = ProcessHandle(_proc=proc)
             cancellation.register(handle)
             try:
-                _, stderr = proc.communicate()
+                stderr = _communicate_process(
+                    proc,
+                    timeout_seconds=timeout_seconds,
+                    operation="抽帧",
+                    video_path=video_path,
+                )
             finally:
                 cancellation.unregister(handle)
         else:
-            _, stderr = proc.communicate()
+            stderr = _communicate_process(
+                proc,
+                timeout_seconds=timeout_seconds,
+                operation="抽帧",
+                video_path=video_path,
+            )
         if proc.returncode != 0 and not (cancellation is not None and cancellation.cancel_requested):
             _raise_ffmpeg_failure(
                 operation="frame extraction",

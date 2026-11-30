@@ -357,7 +357,10 @@ class SqlJobWorker:
                 except asyncio.CancelledError:
                     pass
 
+    _MAX_HEARTBEAT_FAILURES = 3
+
     async def _heartbeat(self, claim: ClaimedJob, execution_task: asyncio.Task) -> None:
+        consecutive_failures = 0
         while not self._stop.is_set():
             await asyncio.sleep(self._options.heartbeat_seconds)
             try:
@@ -370,9 +373,24 @@ class SqlJobWorker:
                 execution_task.cancel()
                 return
             except Exception:
-                LOGGER.exception("job %s heartbeat failed", claim.id)
-                execution_task.cancel()
-                return
+                consecutive_failures += 1
+                if consecutive_failures >= self._MAX_HEARTBEAT_FAILURES:
+                    LOGGER.exception(
+                        "job %s heartbeat failed %s times consecutively; cancelling execution",
+                        claim.id,
+                        consecutive_failures,
+                    )
+                    execution_task.cancel()
+                    return
+                LOGGER.warning(
+                    "job %s heartbeat transient failure (%s/%s); will retry",
+                    claim.id,
+                    consecutive_failures,
+                    self._MAX_HEARTBEAT_FAILURES,
+                    exc_info=True,
+                )
+            else:
+                consecutive_failures = 0
 
 
 def _artifact_progress(reporter: SqlJobProgressReporter) -> Callable[[str, str], None]:
