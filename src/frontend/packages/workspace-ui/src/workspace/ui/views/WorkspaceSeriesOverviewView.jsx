@@ -63,7 +63,8 @@ export function WorkspaceSeriesOverviewView({
     // The reading pane removes its top padding for this view (so the sticky title meets the panel header);
     // --content-sticky-gap gives the desktop outline that space back.
     <div style={{ "--content-sticky-gap": "1rem" }} className="ml-auto flex w-full max-w-[calc(48rem+11rem+10rem)] flex-col gap-8 pb-24">
-      <div className="flex border-b border-line/80 pb-5">
+      {/* z-40 keeps the scope dropdown above the sticky z-30 video titles below. */}
+      <div className="relative z-40 flex border-b border-line/80 pb-5">
         <WorkspaceVideoScopePicker
           videos={seriesVideos}
           value={selectedVideoId}
