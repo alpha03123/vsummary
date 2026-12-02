@@ -84,6 +84,7 @@ def build_litellm_completion_gateway(settings: AppSettings) -> LiteLLMCompletion
         base_url=settings.openai.base_url,
         api_key=settings.openai.api_key,
         reasoning_effort=settings.agent_context.reasoning_effort,
+        output_language=settings.generation.output_language,
     )
 
 

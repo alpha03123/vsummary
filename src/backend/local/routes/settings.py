@@ -130,6 +130,7 @@ def _to_workspace_settings_response(settings) -> WorkspaceSettingsResponse:
         web_search_enabled=settings.web_search_enabled,
         chaoxing_request_delay_seconds=settings.chaoxing_request_delay_seconds,
         chaoxing_init_course_delay_seconds=settings.chaoxing_init_course_delay_seconds,
+        output_language=settings.output_language,
         runtime_capabilities=RuntimeCapabilitiesResponse(
             platform=capabilities.platform,
             accelerator=capabilities.accelerator,
@@ -191,6 +192,7 @@ async def update_workspace_settings(
             web_search_enabled=request.web_search_enabled,
             chaoxing_request_delay_seconds=request.chaoxing_request_delay_seconds,
             chaoxing_init_course_delay_seconds=request.chaoxing_init_course_delay_seconds,
+            output_language=request.output_language,
         )
         services.invalidate_agent_graph_service()
         services.invalidate_agent_workspace_indexes()

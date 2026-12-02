@@ -25,6 +25,7 @@ import tomllib
 from urllib.parse import urlsplit
 
 from backend.shared.llm.base_url import normalize_provider_base_url
+from backend.shared.llm.output_language import DEFAULT_OUTPUT_LANGUAGE, VALID_OUTPUT_LANGUAGES
 from backend.shared.filesystem import atomic_write_text
 from backend.core.preferences import VALID_ANSWER_DETAIL_LEVELS, VALID_AUTO_GENERATE_ARTIFACTS
 
@@ -358,6 +359,8 @@ class GenerationConcurrencySettings:
     note_image_min_gap_seconds: float
     auto_generate_artifacts: tuple[str, ...]
     summary_temperature: float = DEFAULT_SUMMARY_TEMPERATURE
+    # Language of generated artifacts: `auto` (follow the video) / `zh` / `en`.
+    output_language: str = DEFAULT_OUTPUT_LANGUAGE
 
 
 @dataclass(frozen=True)
@@ -688,6 +691,12 @@ def load_settings(config_path: Path, root_dir: Path) -> AppSettings:
         ),
         auto_generate_artifacts=_normalize_auto_generate_artifacts(
             generation_payload.get("auto_generate_artifacts"),
+        ),
+        output_language=_normalize_choice(
+            generation_payload.get("output_language"),
+            default=DEFAULT_OUTPUT_LANGUAGE,
+            allowed=set(VALID_OUTPUT_LANGUAGES),
+            field_name="generation.output_language",
         ),
     )
     if generation_settings.max_visual_input_images > MAX_VISUAL_INPUT_IMAGES_LIMIT:
@@ -1087,6 +1096,17 @@ def replace_downstream_visual_settings(
     )
 
 
+def replace_output_language(settings: AppSettings, output_language: str) -> AppSettings:
+    """派生替换生成产物的输出语言。"""
+    normalized = _normalize_choice(
+        output_language,
+        default=DEFAULT_OUTPUT_LANGUAGE,
+        allowed=set(VALID_OUTPUT_LANGUAGES),
+        field_name="generation.output_language",
+    )
+    return replace(settings, generation=replace(settings.generation, output_language=normalized))
+
+
 def replace_auto_generate_artifacts(settings: AppSettings, artifacts: object) -> AppSettings:
     """派生替换 AI 概况完成后自动生成的制品集合。"""
     return replace(
@@ -1342,6 +1362,7 @@ def _render_settings_toml(settings: AppSettings) -> str:
         f"note_max_images = {settings.generation.note_max_images}",
         f"note_image_min_gap_seconds = {settings.generation.note_image_min_gap_seconds}",
         f"auto_generate_artifacts = {_toml_string_list(settings.generation.auto_generate_artifacts)}",
+        f'output_language = "{settings.generation.output_language}"',
         "",
         "[web_search]",
         f"enabled = {_toml_bool(settings.web_search.enabled)}",

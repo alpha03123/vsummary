@@ -18,6 +18,8 @@ def resolve_user_settings(base: AppSettings, values: Mapping, model_profiles: Ma
         generation["ai_summary_multimodal_enabled"] = selected["ai_summary_multimodal_enabled"]
     if "auto_generate_artifacts" in selected:
         generation["auto_generate_artifacts"] = tuple(selected["auto_generate_artifacts"])
+    if "output_language" in selected:
+        generation["output_language"] = selected["output_language"]
     multimodal = selected.get("ai_summary_multimodal_enabled", base.generation.ai_summary_multimodal_enabled)
     # Screenshots are cut by ffmpeg at times picked from the transcript, so they stay on without
     # multimodal; the preference only decides whether a model reads the frames.

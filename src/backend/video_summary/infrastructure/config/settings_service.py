@@ -54,6 +54,7 @@ from backend.video_summary.infrastructure.config.settings import (
     replace_chapter_visual_settings,
     replace_downstream_visual_settings,
     replace_auto_generate_artifacts,
+    replace_output_language,
     replace_video_generation_concurrency,
     replace_web_search_enabled,
     replace_workspace_ui_settings,
@@ -62,6 +63,7 @@ from backend.video_summary.infrastructure.config.settings import (
 )
 from backend.video_summary.infrastructure.runtime_capabilities import detect_runtime_capabilities
 from backend.shared.llm import LiteLLMCompletionGateway
+from backend.shared.llm.output_language import VALID_OUTPUT_LANGUAGES
 from backend.shared.llm.base_url import (
     resolve_openai_compatible_api_base_url,
     resolve_openai_model_list_base_url,
@@ -146,6 +148,7 @@ class WorkspaceSettings:
     web_search_enabled: bool
     chaoxing_request_delay_seconds: float
     chaoxing_init_course_delay_seconds: float
+    output_language: str = "auto"
 
 
 class SettingsServicePort(Protocol):
@@ -190,6 +193,7 @@ class SettingsServicePort(Protocol):
         talk_custom_prompt: str = "",
         chaoxing_request_delay_seconds: float = 0.2,
         chaoxing_init_course_delay_seconds: float = 0.3,
+        output_language: str | None = None,
     ) -> WorkspaceSettings:
         """校验并把新的工作区配置落盘到 `settings.toml`。"""
         ...
@@ -334,6 +338,7 @@ class SettingsService:
             web_search_enabled=settings.web_search.enabled,
             chaoxing_request_delay_seconds=settings.external_import.chaoxing.request_delay_seconds,
             chaoxing_init_course_delay_seconds=settings.external_import.chaoxing.init_course_delay_seconds,
+            output_language=settings.generation.output_language,
         )
 
     def update_workspace_settings(
@@ -367,6 +372,7 @@ class SettingsService:
         talk_custom_prompt: str = "",
         chaoxing_request_delay_seconds: float = 0.2,
         chaoxing_init_course_delay_seconds: float = 0.3,
+        output_language: str | None = None,
     ) -> WorkspaceSettings:
         """校验并把工作区可调配置落盘到 `settings.toml`。
 
@@ -452,6 +458,8 @@ class SettingsService:
             raise SettingsValidationError("note_max_images 必须是正整数。")
         if any(item not in VALID_AUTO_GENERATE_ARTIFACTS for item in auto_generate_artifacts):
             raise SettingsValidationError("auto_generate_artifacts 含不支持的自动生成项。")
+        if output_language is not None and output_language not in VALID_OUTPUT_LANGUAGES:
+            raise SettingsValidationError("output_language 必须是 auto、zh 或 en。")
         if chaoxing_request_delay_seconds < 0:
             raise SettingsValidationError("chaoxing_request_delay_seconds 必须是大于等于 0 的数字。")
         if chaoxing_init_course_delay_seconds < 0:
@@ -510,6 +518,8 @@ class SettingsService:
                 note_image_min_gap_seconds=current_settings.generation.note_image_min_gap_seconds,
             )
             next_settings = replace_auto_generate_artifacts(next_settings, list(auto_generate_artifacts))
+            if output_language is not None:
+                next_settings = replace_output_language(next_settings, output_language)
             next_settings = replace_web_search_enabled(next_settings, web_search_enabled)
             next_settings = replace_chaoxing_import_settings(
                 next_settings,
@@ -567,6 +577,7 @@ class SettingsService:
             web_search_enabled=next_settings.web_search.enabled,
             chaoxing_request_delay_seconds=next_settings.external_import.chaoxing.request_delay_seconds,
             chaoxing_init_course_delay_seconds=next_settings.external_import.chaoxing.init_course_delay_seconds,
+            output_language=next_settings.generation.output_language,
         )
 
     def get_provider_settings(self) -> ProviderSettings:

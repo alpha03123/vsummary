@@ -16,6 +16,7 @@ from threading import Lock
 from pydantic import BaseModel, Field
 
 from backend.shared.llm import LiteLLMCompletionGateway, build_multimodal_user_content
+from backend.shared.llm.output_language import build_output_language_rule
 from backend.shared.llm.usage import LlmUsageCategory, LlmUsageRecorder
 from backend.video_summary.infrastructure.video_summary_runtime import build_litellm_completion_gateway
 from backend.video_summary.infrastructure.config.settings import ensure_settings_file
@@ -114,6 +115,7 @@ class LiteLLMKnowledgeCardGenerator:
             title=title,
             summary_data=summary_data,
             visual_evidence_text=visual_evidence_text,
+            output_language=getattr(self._gateway, "output_language", "auto"),
         )
         message_content = (
             build_multimodal_user_content(text=prompt, image_paths=visual_frame_paths)
@@ -225,6 +227,7 @@ def build_knowledge_card_prompt(
     title: str,
     summary_data: dict[str, object],
     visual_evidence_text: str = "",
+    output_language: str = "auto",
 ) -> str:
     """渲染知识卡片提示词模板。
 
@@ -241,7 +244,7 @@ def build_knowledge_card_prompt(
     )
     if visual_evidence_text.strip():
         prompt = f"{prompt}\n画面证据：\n{visual_evidence_text.strip()}\n"
-    return prompt
+    return prompt + build_output_language_rule(output_language)
 
 
 def _is_valid_card(card: KnowledgeCardPayload) -> bool:

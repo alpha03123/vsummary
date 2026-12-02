@@ -37,5 +37,6 @@ export const defaultLocalUiSettings = {
   autoGenerateArtifacts: [],
   chaoxingRequestDelaySeconds: 0.2,
   chaoxingInitCourseDelaySeconds: 0.3,
+  outputLanguage: "auto",
 };
 export const resetLocalUiSettings=()=>({...defaultLocalUiSettings});

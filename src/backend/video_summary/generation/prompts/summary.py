@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from string import Template
 
+from backend.shared.llm.output_language import build_output_language_rule
 from backend.video_summary.domain.models import Transcript, TranscriptSegment, VideoAsset
 
 
@@ -18,9 +19,9 @@ from backend.video_summary.domain.models import Transcript, TranscriptSegment, V
 # 导图的两级层级。占位符：`$video_title`、`$chunk_index`、
 # `$transcript_text`。对应 `build_chunk_prompt`。
 CHUNK_SUMMARY_PROMPT_TEMPLATE = (
-    "你正在整理一个中文技术视频的转写片段。\n"
+    "你正在整理一个视频的转写片段。\n"
     "视频标题：$video_title\n"
-    "这是第 $chunk_index 个片段，请输出中文 Markdown，只保留事实，不要编造。\n"
+    "这是第 $chunk_index 个片段，请输出 Markdown，只保留事实，不要编造。\n"
     "如果片段中存在少量 ASR 噪声或个别句子不完整，忽略噪声并提炼可确认的信息，不要写“后文文本混乱”“文本有误”“内容不清晰”等说明性废话。\n\n"
     "输出格式：\n"
     "## 片段主题\n"
@@ -43,7 +44,7 @@ CHUNK_SUMMARY_PROMPT_TEMPLATE = (
 # 章节必须给出秒级时间区间。占位符：`$video_title`、`$video_duration_seconds`、
 # `$transcript_language`、`$chunk_summaries`。对应 `build_document_prompt`。
 DOCUMENT_SUMMARY_PROMPT_TEMPLATE = (
-    "请基于以下中文视频片段总结，生成结构化 JSON。\n"
+    "请基于以下视频片段总结，生成结构化 JSON。\n"
     "视频标题：$video_title\n"
     "视频时长：$video_duration_seconds 秒\n"
     "识别语言：$transcript_language\n\n"
@@ -91,7 +92,7 @@ DOCUMENT_SUMMARY_PROMPT_TEMPLATE = (
 # `$video_title`、`$video_duration_seconds`、`$transcript_language`、`$transcript_text`。
 # 对应 `build_transcript_document_prompt`。
 TRANSCRIPT_DOCUMENT_SUMMARY_PROMPT_TEMPLATE = (
-    "请基于以下中文视频转写，生成结构化 JSON。\n"
+    "请基于以下视频转写，生成结构化 JSON。\n"
     "视频标题：$video_title\n"
     "视频时长：$video_duration_seconds 秒\n"
     "识别语言：$transcript_language\n\n"
@@ -187,7 +188,12 @@ def chunk_segments(segments: list[TranscriptSegment], max_chars: int = 12000) ->
     return chunks
 
 
-def build_chunk_prompt(video: VideoAsset, chunk: list[TranscriptSegment], index: int) -> str:
+def build_chunk_prompt(
+    video: VideoAsset,
+    chunk: list[TranscriptSegment],
+    index: int,
+    output_language: str = "auto",
+) -> str:
     """基于「单片段总结」模板构造提示词。
 
     Args:
@@ -203,7 +209,7 @@ def build_chunk_prompt(video: VideoAsset, chunk: list[TranscriptSegment], index:
         video_title=video.title,
         chunk_index=str(index),
         transcript_text=segments_to_text(chunk),
-    )
+    ) + build_output_language_rule(output_language)
 
 
 def format_chunk_summary(index: int, chunk: list[TranscriptSegment], summary: str) -> str:
@@ -220,6 +226,7 @@ def build_document_prompt(
     transcript: Transcript,
     chunk_summaries: list[str],
     max_visual_frames: int = 0,
+    output_language: str = "auto",
 ) -> str:
     """基于「整篇总结」模板构造提示词。
 
@@ -238,13 +245,14 @@ def build_document_prompt(
         transcript_language=transcript.language,
         chunk_summaries="\n\n".join(chunk_summaries),
         max_visual_frames=str(max(0, max_visual_frames)),
-    )
+    ) + build_output_language_rule(output_language)
 
 
 def build_transcript_document_prompt(
     video: VideoAsset,
     transcript: Transcript,
     max_visual_frames: int = 0,
+    output_language: str = "auto",
 ) -> str:
     """基于「转写直接总结」模板构造提示词（跳过片段聚合步骤）。
 
@@ -262,7 +270,7 @@ def build_transcript_document_prompt(
         transcript_language=transcript.language,
         transcript_text=segments_to_text(transcript.segments),
         max_visual_frames=str(max(0, max_visual_frames)),
-    )
+    ) + build_output_language_rule(output_language)
 
 
 def segments_to_text(segments: list[TranscriptSegment]) -> str:

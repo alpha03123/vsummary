@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from backend.shared.llm import LiteLLMCompletionGateway, build_multimodal_user_content
+from backend.shared.llm.output_language import build_output_language_rule
 from backend.video_summary.domain.models import SummaryDocument, Transcript, VideoAsset
 from backend.video_summary.generation import MultimodalSummaryPayload, VisualEvidencePayload, render_markdown, summary_repair_context
 from backend.video_summary.generation.cancellation import GenerationCancellationContext, cancellable_await
@@ -28,7 +29,10 @@ class LiteLLMVisualSummaryEnricher:
     ) -> tuple[SummaryDocument, VisualEvidencePayload]:
         if not frames:
             return draft, VisualEvidencePayload()
-        prompt = _build_visual_summary_prompt(video=video, transcript=transcript, draft=draft, frames=frames)
+        prompt = _build_visual_summary_prompt(
+            video=video, transcript=transcript, draft=draft, frames=frames,
+            output_language=getattr(self._gateway, "output_language", "auto"),
+        )
         message = {
             "role": "user",
             "content": build_multimodal_user_content(text=prompt, image_paths=[frame.path for frame in frames]),
@@ -52,6 +56,7 @@ def _build_visual_summary_prompt(
     transcript: Transcript,
     draft: SummaryDocument,
     frames: list[ExtractedChapterFrame],
+    output_language: str = "auto",
 ) -> str:
     frame_context = []
     for frame in frames:
@@ -75,6 +80,7 @@ def _build_visual_summary_prompt(
         "4. 截图按下方 frame_context 顺序附在本消息之后。\n\n"
         f"总结草稿：\n{json.dumps(draft.summary_data, ensure_ascii=False, indent=2)}\n\n"
         f"frame_context：\n{json.dumps(frame_context, ensure_ascii=False, indent=2)}"
+        + build_output_language_rule(output_language)
     )
 
 

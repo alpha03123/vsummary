@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from backend.core.preferences import preference_cache_key
 from backend.shared.llm import LiteLLMCompletionGateway
+from backend.shared.llm.output_language import build_output_language_rule
 from backend.shared.llm.usage import LlmUsageCategory, LlmUsageRecorder
 from backend.video_summary.infrastructure.config.settings import ensure_settings_file
 from backend.video_summary.infrastructure.config.user_preferences import load_effective_settings
@@ -40,24 +41,28 @@ def _context_block(context: str) -> str:
     return f"{context.strip()}\n" if context.strip() else ""
 
 
-def build_study_plan_prompt(*, title: str, context: str, daily_minutes: int, videos: list[dict]) -> str:
+def build_study_plan_prompt(
+    *, title: str, context: str, daily_minutes: int, videos: list[dict], output_language: str = "auto",
+) -> str:
     return STUDY_PLAN_PROMPT_TEMPLATE.format(
         daily_minutes=daily_minutes,
         max_minutes=round(daily_minutes * 1.3),
         title=title,
         context=_context_block(context),
         videos_json=json.dumps(videos, ensure_ascii=False, indent=1),
-    )
+    ) + build_output_language_rule(output_language)
 
 
-def build_study_plan_copy_prompt(*, title: str, context: str, daily_minutes: int, sessions: list[dict]) -> str:
+def build_study_plan_copy_prompt(
+    *, title: str, context: str, daily_minutes: int, sessions: list[dict], output_language: str = "auto",
+) -> str:
     return STUDY_PLAN_COPY_PROMPT_TEMPLATE.format(
         daily_minutes=daily_minutes,
         session_count=len(sessions),
         title=title,
         context=_context_block(context),
         sessions_json=json.dumps(sessions, ensure_ascii=False, indent=1),
-    )
+    ) + build_output_language_rule(output_language)
 
 
 class ConfiguredStudyPlanGenerator:
@@ -73,15 +78,19 @@ class ConfiguredStudyPlanGenerator:
         self._cached_gateway: LiteLLMCompletionGateway | None = None
 
     async def aplan(self, *, title: str, context: str, daily_minutes: int, videos: list[dict]) -> StudyPlanCopy:
-        prompt = build_study_plan_prompt(title=title, context=context, daily_minutes=daily_minutes, videos=videos)
-        return await self._complete(prompt)
+        gateway = self._gateway()
+        prompt = build_study_plan_prompt(title=title, context=context, daily_minutes=daily_minutes, videos=videos,
+            output_language=gateway.output_language)
+        return await self._complete(gateway, prompt)
 
     async def acopy(self, *, title: str, context: str, daily_minutes: int, sessions: list[dict]) -> StudyPlanCopy:
-        prompt = build_study_plan_copy_prompt(title=title, context=context, daily_minutes=daily_minutes, sessions=sessions)
-        return await self._complete(prompt)
+        gateway = self._gateway()
+        prompt = build_study_plan_copy_prompt(title=title, context=context, daily_minutes=daily_minutes, sessions=sessions,
+            output_language=gateway.output_language)
+        return await self._complete(gateway, prompt)
 
-    async def _complete(self, prompt: str) -> StudyPlanCopy:
-        return await self._gateway().acomplete_structured(
+    async def _complete(self, gateway: LiteLLMCompletionGateway, prompt: str) -> StudyPlanCopy:
+        return await gateway.acomplete_structured(
             [{"role": "user", "content": prompt}], response_model=StudyPlanCopy, retries=3)
 
     def _gateway(self) -> LiteLLMCompletionGateway:

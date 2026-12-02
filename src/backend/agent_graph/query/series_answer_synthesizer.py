@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 
 from backend.agent.schemas.messages import AgentChatMessage
+from backend.shared.llm.output_language import build_answer_language_rule
 from backend.agent_graph.evidence.transcript_anchors import number_evidence_items_for_citations
 from backend.agent_graph.prompts import (
     SERIES_ANSWER_SYNTHESIZER_SYSTEM_PROMPT,
@@ -29,7 +30,9 @@ class SeriesAnswerSynthesizer:
     与 `[1]`/`[2]` 形式的数字引用，便于前端按块渲染。
     """
 
-    def __init__(self, *, gateway, answer_detail_level: str = "medium", talk_custom_prompt: str = "") -> None:
+    def __init__(
+        self, *, gateway, answer_detail_level: str = "medium", talk_custom_prompt: str = "", output_language: str = "auto",
+    ) -> None:
         """注入 LLM 网关与回答风格参数。
 
         Args:
@@ -42,6 +45,7 @@ class SeriesAnswerSynthesizer:
         self._gateway = gateway
         self._answer_detail_level = answer_detail_level
         self._talk_custom_prompt = talk_custom_prompt
+        self._output_language = output_language
 
     def run(
         self,
@@ -190,6 +194,7 @@ class SeriesAnswerSynthesizer:
                     SERIES_ANSWER_SYNTHESIZER_SYSTEM_PROMPT
                     + "\n"
                     + build_answer_detail_level_prompt(self._answer_detail_level)
+                    + build_answer_language_rule(self._output_language)
                     + build_talk_custom_prompt(self._talk_custom_prompt)
                     + (_STREAMING_CITED_ANSWER_PROMPT if text_only else "")
                 ),

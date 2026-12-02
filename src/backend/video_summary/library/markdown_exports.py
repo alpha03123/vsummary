@@ -12,6 +12,55 @@ import re
 from backend.video_summary.generation.prompts import format_timestamp
 
 
+# Export headings follow the language of the exported content itself, so an artifact generated in
+# English gets English headings and older Chinese artifacts keep Chinese ones.
+_LABELS: dict[str, dict[str, str]] = {
+    "zh": {
+        "transcript_title": "转写稿", "language": "语言", "duration": "时长", "transcript_section": "原文转写",
+        "cards_title": "知识卡片", "kind": "类型", "tags": "标签", "keywords": "关键词",
+        "summary": "摘要", "details": "详情", "list_sep": "、",
+        "plan_title": "学习计划", "prerequisites": "前置知识", "goal": "目标：", "watch": "要看的内容：",
+        "focus": "重点：", "practice": "练习：",
+        "notes_title": "笔记", "source": "来源", "created_at": "创建时间", "updated_at": "更新时间",
+        "core_problem": "核心问题", "key_takeaways": "关键收获", "chapters": "章节纪要",
+        "show_chapter_transcript": "查看本章原文",
+    },
+    "en": {
+        "transcript_title": "Transcript", "language": "Language", "duration": "Duration", "transcript_section": "Transcript",
+        "cards_title": "Knowledge Cards", "kind": "Type", "tags": "Tags", "keywords": "Keywords",
+        "summary": "Summary", "details": "Details", "list_sep": ", ",
+        "plan_title": "Study Plan", "prerequisites": "Prerequisites", "goal": "Goal: ", "watch": "Watch:",
+        "focus": "Focus:", "practice": "Practice:",
+        "notes_title": "Notes", "source": "Source", "created_at": "Created", "updated_at": "Updated",
+        "core_problem": "Core Problem", "key_takeaways": "Key Takeaways", "chapters": "Chapters",
+        "show_chapter_transcript": "Show transcript for this chapter",
+    },
+}
+_TRANSCRIPT_TITLE_PATTERN = re.compile(r"# .+ (转写稿|Transcript)")
+_TRANSCRIPT_SECTIONS = ("## 原文转写", "## Transcript")
+_CJK = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+_LATIN = re.compile(r"[A-Za-z]")
+
+
+def _content_language(*texts: object) -> str:
+    """`en` when the content is mostly Latin script, otherwise `zh` (the historical default)."""
+    joined = " ".join(_flatten_text(value) for value in texts)
+    cjk = len(_CJK.findall(joined))
+    latin = len(_LATIN.findall(joined))
+    # One Chinese character carries about as much as a short English word (~4 letters).
+    return "en" if latin > 0 and cjk * 4 < latin else "zh"
+
+
+def _flatten_text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return " ".join(_flatten_text(item) for item in value.values())
+    if isinstance(value, list | tuple):
+        return " ".join(_flatten_text(item) for item in value)
+    return ""
+
+
 def render_transcript_markdown(payload: dict[str, Any]) -> str:
     """把转写制品渲染为带时间戳小节的 Markdown。
 
@@ -28,17 +77,19 @@ def render_transcript_markdown(payload: dict[str, Any]) -> str:
     title = _require_text(payload.get("title"), "title")
     segments = _require_list(payload.get("segments"), "segments")
 
-    lines = [f"# {title} 转写稿", ""]
+    labels = _LABELS[_content_language([item.get("text") for item in segments if isinstance(item, dict)])]
+    colon = "：" if labels is _LABELS["zh"] else ": "
+    lines = [f"# {title} {labels['transcript_title']}", ""]
     language = payload.get("language")
     if isinstance(language, str) and language.strip():
-        lines.append(f"- 语言：{language.strip()}")
+        lines.append(f"- {labels['language']}{colon}{language.strip()}")
     duration = payload.get("duration_seconds")
     if isinstance(duration, int | float):
-        lines.append(f"- 时长：{format_timestamp(float(duration))}")
+        lines.append(f"- {labels['duration']}{colon}{format_timestamp(float(duration))}")
     if len(lines) > 2:
         lines.append("")
 
-    lines.append("## 原文转写")
+    lines.append(f"## {labels['transcript_section']}")
     lines.append("")
     for index, item in enumerate(segments):
         if not isinstance(item, dict):
@@ -56,12 +107,12 @@ def render_transcript_markdown(payload: dict[str, Any]) -> str:
 def parse_transcript_markdown(markdown: str) -> list[dict[str, object]]:
     """严格解析 ``render_transcript_markdown`` 生成的转写 Markdown。"""
     lines = markdown.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    if not lines or not re.fullmatch(r"# .+ 转写稿", lines[0]):
+    if not lines or not _TRANSCRIPT_TITLE_PATTERN.fullmatch(lines[0]):
         raise ValueError("第 1 行必须是 '# 视频标题 转写稿'。")
-    try:
-        start = lines.index("## 原文转写") + 1
-    except ValueError as error:
-        raise ValueError("缺少 '## 原文转写' 标题。") from error
+    section = next((line for line in _TRANSCRIPT_SECTIONS if line in lines), None)
+    if section is None:
+        raise ValueError("缺少 '## 原文转写' 标题。")
+    start = lines.index(section) + 1
     header = re.compile(r"^### (?P<start>\d{2}:\d{2}(?::\d{2})?) - (?P<end>\d{2}:\d{2}(?::\d{2})?)$")
     segments: list[dict[str, object]] = []
     index = start
@@ -111,41 +162,59 @@ def render_knowledge_cards_markdown(payload: dict[str, Any]) -> str:
     title = _require_text(payload.get("title"), "title")
     cards = _require_list(payload.get("cards"), "cards")
 
-    lines = [f"# {title} 知识卡片", ""]
+    labels = _LABELS[_content_language([
+        [item.get("title"), item.get("summary"), item.get("details")] for item in cards if isinstance(item, dict)
+    ])]
+    lines = [f"# {title} {labels['cards_title']}", ""]
     for index, item in enumerate(cards):
         if not isinstance(item, dict):
             raise ValueError(f"cards[{index}] 必须是对象。")
-        lines.extend(_render_knowledge_card(item, index))
+        lines.extend(_render_knowledge_card(item, index, labels))
 
     return "\n".join(lines).strip() + "\n"
 
 
 def render_study_plan_markdown(plan: dict[str, Any]) -> str:
     """学习计划：每天一节，列出要看的片段（带时间点）、目标、重点和练习。"""
+    sessions = plan.get("sessions") or []
+    language = _content_language(plan.get("overview"), [
+        [session.get("title"), session.get("goal"), session.get("focus"), session.get("practice")] for session in sessions
+    ])
+    labels = _LABELS[language]
     total = int(plan.get("total_minutes") or 0)
-    total_text = f"{total} 分钟" if total < 60 else (f"{total // 60} 小时 {total % 60} 分" if total % 60 else f"{total // 60} 小时")
-    lines = [f"# {plan.get('title', '')} 学习计划", "",
-        f"共 {len(plan.get('sessions') or [])} 天 · 每天约 {plan.get('daily_minutes', 0)} 分钟 · "
-        + (f"视频共 {plan['video_minutes']} 分钟" if plan.get("video_minutes") else f"合计约 {total_text}"), ""]
+    daily = plan.get("daily_minutes", 0)
+    if language == "en":
+        total_text = f"{total} min" if total < 60 else (f"{total // 60} h {total % 60} min" if total % 60 else f"{total // 60} h")
+        stats = f"{len(sessions)} days · about {daily} min a day · " + (
+            f"{plan['video_minutes']} min of video" if plan.get("video_minutes") else f"about {total_text} in total")
+    else:
+        total_text = f"{total} 分钟" if total < 60 else (f"{total // 60} 小时 {total % 60} 分" if total % 60 else f"{total // 60} 小时")
+        stats = f"共 {len(sessions)} 天 · 每天约 {daily} 分钟 · " + (
+            f"视频共 {plan['video_minutes']} 分钟" if plan.get("video_minutes") else f"合计约 {total_text}")
+    lines = [f"# {plan.get('title', '')} {labels['plan_title']}", "", stats, ""]
     if plan.get("overview"):
         lines += [str(plan["overview"]), ""]
     if plan.get("prerequisites"):
-        lines += ["## 前置知识", "", *[f"- {item}" for item in plan["prerequisites"]], ""]
+        lines += [f"## {labels['prerequisites']}", "", *[f"- {item}" for item in plan["prerequisites"]], ""]
     series = plan.get("kind") == "series"
-    for session in plan.get("sessions") or []:
-        lines += [f"## 第 {session['index']} 天：{session.get('title', '')}（约 {session.get('study_minutes', 0)} 分钟）", ""]
+    for session in sessions:
+        if language == "en":
+            heading = f"## Day {session['index']}: {session.get('title', '')} (about {session.get('study_minutes', 0)} min)"
+        else:
+            heading = f"## 第 {session['index']} 天：{session.get('title', '')}（约 {session.get('study_minutes', 0)} 分钟）"
+        lines += [heading, ""]
         if session.get("goal"):
-            lines += [f"目标：{session['goal']}", ""]
-        lines.append("要看的内容：")
+            lines += [f"{labels['goal']}{session['goal']}", ""]
+        lines.append(labels["watch"])
         for segment in session.get("segments") or []:
             span = f"{format_timestamp(segment['start_seconds'])}–{format_timestamp(segment['end_seconds'])}"
             prefix = f"{segment.get('video_title', '')} · " if series else ""
-            lines.append(f"- {prefix}{segment.get('chapter_title', '')}（{span}）")
+            lines.append(f"- {prefix}{segment.get('chapter_title', '')}" + (f" ({span})" if language == "en" else f"（{span}）"))
         lines.append("")
         if session.get("focus"):
-            lines += ["重点：", *[f"- {item}" for item in session["focus"]], ""]
+            lines += [labels["focus"], *[f"- {item}" for item in session["focus"]], ""]
         if session.get("practice"):
-            lines += ["练习：", *[f"- {item}" for item in session["practice"]], ""]
+            lines += [labels["practice"], *[f"- {item}" for item in session["practice"]], ""]
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -164,11 +233,14 @@ def render_notes_markdown(title: str, payload: dict[str, Any]) -> str:
         ValueError: 必填字段缺失或类型不匹配时抛出。
     """
     notes = _require_list(payload.get("notes"), "notes")
-    lines = [f"# {_require_text(title, 'title')} 笔记", ""]
+    labels = _LABELS[_content_language([
+        [item.get("title"), item.get("content")] for item in notes if isinstance(item, dict)
+    ])]
+    lines = [f"# {_require_text(title, 'title')} {labels['notes_title']}", ""]
     for index, item in enumerate(notes):
         if not isinstance(item, dict):
             raise ValueError(f"notes[{index}] 必须是对象。")
-        lines.extend(_render_note(item, index))
+        lines.extend(_render_note(item, index, labels))
     return "\n".join(lines).strip() + "\n"
 
 
@@ -193,27 +265,32 @@ def render_mixed_overview_markdown(summary_payload: dict[str, Any], transcript_p
     chapters = _require_list(summary_payload.get("chapters"), "chapters")
     transcript_segments = _require_list(transcript_payload.get("segments"), "segments")
 
+    language = _content_language(
+        summary_payload.get("core_problem"), summary_payload.get("key_takeaways"),
+        [[chapter.get("title"), chapter.get("summary")] for chapter in chapters if isinstance(chapter, dict)],
+    )
+    labels = _LABELS[language]
     lines = [f"# {title}", ""]
     core_problem = summary_payload.get("core_problem")
     if isinstance(core_problem, str) and core_problem.strip():
-        lines.extend(["## Core Problem", "", core_problem.strip(), ""])
+        lines.extend([f"## {labels['core_problem']}", "", core_problem.strip(), ""])
 
     key_takeaways = summary_payload.get("key_takeaways")
     if isinstance(key_takeaways, list) and key_takeaways:
-        lines.extend(["## Key Takeaways", ""])
+        lines.extend([f"## {labels['key_takeaways']}", ""])
         for index, takeaway in enumerate(key_takeaways):
             lines.append(f"- {_require_text(takeaway, f'key_takeaways[{index}]')}")
         lines.append("")
 
-    lines.extend(["## 章节纪要", ""])
+    lines.extend([f"## {labels['chapters']}", ""])
     for index, chapter in enumerate(chapters):
         if not isinstance(chapter, dict):
             raise ValueError(f"chapters[{index}] 必须是对象。")
-        lines.extend(_render_mixed_chapter(chapter, index, transcript_segments))
+        lines.extend(_render_mixed_chapter(chapter, index, transcript_segments, language))
     return "\n".join(lines).strip() + "\n"
 
 
-def _render_knowledge_card(card: dict[str, Any], index: int) -> list[str]:
+def _render_knowledge_card(card: dict[str, Any], index: int, labels: dict[str, str]) -> list[str]:
     """把单张知识卡渲染为 Markdown 行列表（不含首尾换行的纯行序列）。
 
     Args:
@@ -233,16 +310,18 @@ def _render_knowledge_card(card: dict[str, Any], index: int) -> list[str]:
     tags = _require_text_list(card.get("tags"), f"cards[{index}].tags")
     keywords = _require_text_list(card.get("keywords"), f"cards[{index}].keywords")
 
-    lines = [f"## {title}", "", f"- 类型：{kind}"]
+    colon = "：" if labels is _LABELS["zh"] else ": "
+    separator = labels["list_sep"]
+    lines = [f"## {title}", "", f"- {labels['kind']}{colon}{kind}"]
     if tags:
-        lines.append(f"- 标签：{'、'.join(tags)}")
+        lines.append(f"- {labels['tags']}{colon}{separator.join(tags)}")
     if keywords:
-        lines.append(f"- 关键词：{'、'.join(keywords)}")
-    lines.extend(["", "### 摘要", summary, "", "### 详情", details, ""])
+        lines.append(f"- {labels['keywords']}{colon}{separator.join(keywords)}")
+    lines.extend(["", f"### {labels['summary']}", summary, "", f"### {labels['details']}", details, ""])
     return lines
 
 
-def _render_note(note: dict[str, Any], index: int) -> list[str]:
+def _render_note(note: dict[str, Any], index: int, labels: dict[str, str]) -> list[str]:
     """把单条笔记渲染为 Markdown 行列表。
 
     Args:
@@ -260,19 +339,22 @@ def _render_note(note: dict[str, Any], index: int) -> list[str]:
     source = _require_text(note.get("source"), f"notes[{index}].source")
     created_at = _require_text(note.get("created_at"), f"notes[{index}].created_at")
     updated_at = _require_text(note.get("updated_at"), f"notes[{index}].updated_at")
+    colon = "：" if labels is _LABELS["zh"] else ": "
     return [
         f"## {title}",
         "",
-        f"- 来源：{source}",
-        f"- 创建时间：{created_at}",
-        f"- 更新时间：{updated_at}",
+        f"- {labels['source']}{colon}{source}",
+        f"- {labels['created_at']}{colon}{created_at}",
+        f"- {labels['updated_at']}{colon}{updated_at}",
         "",
         content,
         "",
     ]
 
 
-def _render_mixed_chapter(chapter: dict[str, Any], index: int, transcript_segments: list[object]) -> list[str]:
+def _render_mixed_chapter(
+    chapter: dict[str, Any], index: int, transcript_segments: list[object], language: str = "zh",
+) -> list[str]:
     """把单章节渲染为 Markdown 行列表，含要点列表与可选的原文折叠区。
 
     原文折叠区只在「章节时间区间内能匹配到转写片段」时出现；
@@ -297,7 +379,7 @@ def _render_mixed_chapter(chapter: dict[str, Any], index: int, transcript_segmen
     chapter_segments = _segments_in_range(transcript_segments, start, end)
 
     lines = [
-        f"### Chapter {index + 1}",
+        f"### Chapter {index + 1}" if language == "en" else f"### 第 {index + 1} 章",
         "",
         f"#### {title}",
         "",
@@ -314,9 +396,9 @@ def _render_mixed_chapter(chapter: dict[str, Any], index: int, transcript_segmen
         lines.extend(
             [
                 "<details>",
-                "<summary>查看本章原文</summary>",
+                f"<summary>{_LABELS[language]['show_chapter_transcript']}</summary>",
                 "",
-                f"{len(chapter_segments)} 段转写",
+                f"{len(chapter_segments)} transcript segment{'' if len(chapter_segments) == 1 else 's'}" if language == "en" else f"{len(chapter_segments)} 段转写",
                 "",
             ]
         )

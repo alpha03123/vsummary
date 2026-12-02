@@ -185,6 +185,7 @@ class WorkspaceSettingsResponse(BaseModel):
     web_search_enabled: bool
     chaoxing_request_delay_seconds: float = 0.2
     chaoxing_init_course_delay_seconds: float = 0.3
+    output_language: Literal["auto", "zh", "en"] = "auto"
     runtime_capabilities: RuntimeCapabilitiesResponse
 
 
@@ -243,6 +244,8 @@ class UpdateWorkspaceSettingsRequest(BaseModel):
     web_search_enabled: bool
     chaoxing_request_delay_seconds: float = 0.2
     chaoxing_init_course_delay_seconds: float = 0.3
+    # Omitted by older clients; `None` keeps the saved value.
+    output_language: Literal["auto", "zh", "en"] | None = None
 
 
 class ProviderSettingsResponse(BaseModel):

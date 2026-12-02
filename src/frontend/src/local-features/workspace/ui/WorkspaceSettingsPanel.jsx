@@ -16,6 +16,12 @@ import { MODEL_DOWNLOAD_FAILED_MESSAGE } from "../model/modelDownloadMessages";
 import { evaluateLocalSetupHealth } from "../model/localSetupHealth";
 import { WorkspaceLegacyMigrationPanel } from "./WorkspaceLegacyMigrationPanel";
 
+const OUTPUT_LANGUAGE_OPTIONS = [
+  { id: "auto", label: "跟随视频" },
+  { id: "zh", label: "简体中文" },
+  { id: "en", label: "English" },
+];
+
 export function WorkspaceSettingsPanel({
   ui,
   initialTab = "general",
@@ -762,6 +768,17 @@ export function WorkspaceSettingsPanel({
                 </div>
 
                 <WorkspaceSettingRow
+                  title="输出语言"
+                  description="AI 生成内容使用的语言。已生成的内容需重新生成后才会改变。"
+                >
+                  <WorkspaceSegmentedControl
+                    value={ui.outputLanguage}
+                    options={OUTPUT_LANGUAGE_OPTIONS}
+                    onChange={(nextValue) => onChangeSetting("outputLanguage", nextValue)}
+                  />
+                </WorkspaceSettingRow>
+
+                <WorkspaceSettingRow
                   title="自动生成"
                   description="AI 整理逐字稿完成后自动生成导图或知识卡片。"
                   contentClassName="2xl:w-[340px] 2xl:flex-none"
@@ -1230,8 +1247,8 @@ export function WorkspaceSettingsPanel({
                 </WorkspaceSettingRow>
 
                 <WorkspaceSettingRow
-                  title="用户提示词"
-                  description="自定义修改对话输出偏好"
+                  title="对话偏好"
+                  description="只影响 AI 对话的回答方式。"
                   contentClassName="2xl:flex-1"
                 >
                   <textarea

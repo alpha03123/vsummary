@@ -124,6 +124,7 @@ class LiteLLMCompletionGateway:
         acompletion_fn: AsyncCompletionFn | None = None,
         usage_recorder: LlmUsageRecorder | None = None,
         usage_category: LlmUsageCategory | None = None,
+        output_language: str = "auto",
     ) -> None:
         self._provider = provider.strip().lower()
         if not self._provider:
@@ -157,6 +158,10 @@ class LiteLLMCompletionGateway:
         self._acompletion = limited_async_completion(acompletion_fn or _load_litellm_acompletion())
         self._usage_recorder = usage_recorder
         self._usage_category = usage_category
+        # Gateways are rebuilt whenever the effective settings change, so artifact generators read
+        # the user's output language here instead of threading it through every builder.
+        # Deliberately not part of cache_identity: transcript stages do not depend on it.
+        self.output_language = output_language
 
     def complete_text(
         self,

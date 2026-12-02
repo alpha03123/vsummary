@@ -10,6 +10,7 @@ import json
 from typing import Literal
 
 from backend.shared.llm import LiteLLMCompletionGateway
+from backend.shared.llm.output_language import build_output_language_rule
 from backend.video_summary.generation.ports import SeriesMindmapGenerator
 from backend.video_summary.generation.prompts import SERIES_MINDMAP_PROMPT_TEMPLATE
 from backend.video_summary.generation import FlatMindmapPayload, MindmapNodePayload
@@ -77,6 +78,7 @@ class LiteLLMSeriesMindmapGenerator(SeriesMindmapGenerator):
             video_summaries=video_summaries,
             output_encoding=self._output_encoding,
             max_depth=max_depth,
+            output_language=getattr(self._gateway, "output_language", "auto"),
         )
         response_model = FlatMindmapPayload if self._output_encoding == "flat" else MindmapNodePayload
         payload = await self._gateway.acomplete_structured(
@@ -98,6 +100,7 @@ def build_series_mindmap_prompt(
     video_summaries: list[dict[str, object]],
     output_encoding: MindmapOutputEncoding = "flat",
     max_depth: int | None = None,
+    output_language: str = "auto",
 ) -> str:
     """渲染系列思维导图提示词模板。
 
@@ -133,14 +136,14 @@ def build_series_mindmap_prompt(
             "仅在内容不足时允许少于该层数，不要为凑层级添加空泛节点。\n"
         )
     if output_encoding == "flat":
-        return (
+        prompt = (
             f"{prompt}\n"
             "输出格式使用非递归节点表：顶层只包含 nodes 数组。"
             "nodes 中每项必须包含 id、parent_id、title、summary、start_seconds、end_seconds。"
             "根节点的 parent_id 必须为 null；其它节点的 parent_id 必须是其父节点 id。"
             "不要输出 children 字段。\n"
         )
-    return prompt
+    return prompt + build_output_language_rule(output_language)
 
 
 def _validate_max_depth(max_depth: int) -> None:

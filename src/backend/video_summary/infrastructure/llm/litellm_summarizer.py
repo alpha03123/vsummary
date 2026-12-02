@@ -77,6 +77,7 @@ class LiteLLMCompletionSummarizer(Summarizer):
             summary_temperature: 视频总结 LLM 调用的采样温度。
         """
         self._gateway = gateway
+        self._output_language = getattr(gateway, "output_language", "auto")
         self._context_window_tokens = context_window_tokens
         self._reserved_output_tokens = reserved_output_tokens
         self._direct_summary_threshold_ratio = direct_summary_threshold_ratio
@@ -118,7 +119,7 @@ class LiteLLMCompletionSummarizer(Summarizer):
             max_visual_frames=self._max_visual_frames,
         ):
             payload = await self._complete_summary_payload(
-                messages=[{"role": "user", "content": build_transcript_document_prompt(video, transcript, self._max_visual_frames)}],
+                messages=[{"role": "user", "content": build_transcript_document_prompt(video, transcript, self._max_visual_frames, self._output_language)}],
                 video=video,
                 transcript=transcript,
                 cancellation=cancellation,
@@ -130,7 +131,7 @@ class LiteLLMCompletionSummarizer(Summarizer):
         chunks = list(enumerate(chunk_segments(transcript.segments), start=1))
         chunk_summaries = await self._summarize_chunks(video, chunks, cancellation)
         payload = await self._complete_summary_payload(
-            messages=[{"role": "user", "content": build_document_prompt(video, transcript, chunk_summaries, self._max_visual_frames)}],
+            messages=[{"role": "user", "content": build_document_prompt(video, transcript, chunk_summaries, self._max_visual_frames, self._output_language)}],
             video=video,
             transcript=transcript,
             cancellation=cancellation,
@@ -290,7 +291,7 @@ class LiteLLMCompletionSummarizer(Summarizer):
                     from backend.video_summary.generation.usecases.generate_summary import GenerateCancelledError
                     raise GenerateCancelledError("任务已取消")
                 coro = self._gateway.acomplete_text(
-                    [{"role": "user", "content": build_chunk_prompt(video, chunk, index)}],
+                    [{"role": "user", "content": build_chunk_prompt(video, chunk, index, self._output_language)}],
                     temperature=self._summary_temperature,
                 )
                 summary = await cancellable_await(coro, cancellation) if cancellation else await coro

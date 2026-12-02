@@ -110,6 +110,7 @@ def build_litellm_completion_gateway(
         reasoning_effort=settings.agent_context.reasoning_effort,
         usage_recorder=usage_recorder,
         usage_category=usage_category,
+        output_language=settings.generation.output_language,
     )
 
 

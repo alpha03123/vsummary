@@ -113,6 +113,7 @@ class LiteLLMNoteGenerator:
             ),
             note_visual_mode=note_visual_mode,
             note_max_images=note_max_images,
+            output_language=getattr(self._gateway, "output_language", "auto"),
         ) + (
             "\n额外输出要求：返回 JSON 对象，包含 markdown、visual_evidence 与 citations。"
             "markdown 是最终 AI 概括 Markdown；visual_evidence 每项含 timestamp_seconds 和 text。"

@@ -10,6 +10,7 @@ import json
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, field_validator
 
 from backend.core.context import WorkspaceContext
+from backend.shared.llm.output_language import VALID_OUTPUT_LANGUAGES
 
 VALID_ANSWER_DETAIL_LEVELS = frozenset({"short", "medium", "long"})
 AUTO_ARTIFACT_OPERATIONS = {
@@ -26,7 +27,7 @@ VALID_AI_SUMMARY_TEMPLATES = frozenset({
 
 USER_OVERRIDABLE = frozenset({
     "ai_summary_multimodal_enabled", "auto_generate_artifacts", "answer_detail_level", "model_profile",
-    "ai_summary_template", "study_plan_daily_minutes",
+    "ai_summary_template", "study_plan_daily_minutes", "output_language",
 })
 
 
@@ -39,6 +40,15 @@ class UserPreferences(BaseModel):
     # Writing style for AI summaries started without an explicit choice (imports, batches, linked videos).
     ai_summary_template: str | None = None
     study_plan_daily_minutes: StrictInt | None = None
+    # Language of generated artifacts: auto (follow the video) / zh / en.
+    output_language: str | None = None
+
+    @field_validator("output_language")
+    @classmethod
+    def output_language_choice(cls, value):
+        if value is not None and value not in VALID_OUTPUT_LANGUAGES:
+            raise ValueError("Unsupported output language.")
+        return value
 
     @field_validator("study_plan_daily_minutes")
     @classmethod

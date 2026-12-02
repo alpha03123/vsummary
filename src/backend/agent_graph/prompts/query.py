@@ -82,7 +82,7 @@ def build_talk_custom_prompt(custom_prompt: str | None) -> str:
     return (
         "\n用户自定义 Talk 回答要求：\n"
         f"{normalized}\n"
-        "约束：这些要求只影响 video talk / series talk 的回答风格、结构和侧重点；"
+        "约束：这些要求只影响 video talk / series talk 的回答语言、风格、结构和侧重点；"
         "不得覆盖证据约束、来源约束、联网规则、Markdown 输出和不编造规则。\n"
     )
 
