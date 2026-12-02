@@ -6,8 +6,9 @@ The prompts themselves stay in Chinese, so the rule says explicitly that it over
 
 from __future__ import annotations
 
+from backend.core.preferences import VALID_OUTPUT_LANGUAGES
+
 OUTPUT_LANGUAGE_AUTO = "auto"
-VALID_OUTPUT_LANGUAGES = frozenset({"auto", "zh", "en"})
 DEFAULT_OUTPUT_LANGUAGE = OUTPUT_LANGUAGE_AUTO
 
 _KEEP_ORIGINAL = "专有名词、技术术语、品牌名和人名保留原文，不要硬译。"

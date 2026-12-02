@@ -10,9 +10,9 @@ import json
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, field_validator
 
 from backend.core.context import WorkspaceContext
-from backend.shared.llm.output_language import VALID_OUTPUT_LANGUAGES
 
 VALID_ANSWER_DETAIL_LEVELS = frozenset({"short", "medium", "long"})
+VALID_OUTPUT_LANGUAGES = frozenset({"auto", "zh", "en"})
 AUTO_ARTIFACT_OPERATIONS = {
     "mindmap": "generate_video_mindmap",
     "knowledge_cards": "generate_video_knowledge_cards",
