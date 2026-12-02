@@ -9,7 +9,7 @@ const ALL_OPTION_LABEL = "全部视频 AI 概括";
  * Scope picker for series-level overview filtering.
  * Always renders a styled custom listbox; adds a search input for large lists.
  */
-export function WorkspaceVideoScopePicker({ videos, value, onChange, label = "查看范围" }) {
+export function WorkspaceVideoScopePicker({ videos, value, onChange, label = "查看范围", allLabel = ALL_OPTION_LABEL }) {
   const searchable = videos.length > SEARCHABLE_THRESHOLD;
 
   return (
@@ -18,12 +18,12 @@ export function WorkspaceVideoScopePicker({ videos, value, onChange, label = "�
         <ListFilter size={14} aria-hidden="true" />
         {label}
       </span>
-      <ScopePicker videos={videos} value={value} onChange={onChange} searchable={searchable} />
+      <ScopePicker videos={videos} value={value} onChange={onChange} searchable={searchable} allLabel={allLabel} />
     </div>
   );
 }
 
-function ScopePicker({ videos, value, onChange, searchable }) {
+function ScopePicker({ videos, value, onChange, searchable, allLabel }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -32,8 +32,8 @@ function ScopePicker({ videos, value, onChange, searchable }) {
   const listboxId = useId();
 
   const options = useMemo(
-    () => [{ id: "all", title: ALL_OPTION_LABEL }, ...videos],
-    [videos],
+    () => [{ id: "all", title: allLabel }, ...videos],
+    [videos, allLabel],
   );
 
   const filtered = useMemo(() => {
@@ -43,7 +43,7 @@ function ScopePicker({ videos, value, onChange, searchable }) {
     return options.filter((option) => option.title.toLowerCase().includes(needle));
   }, [options, query, searchable]);
 
-  const selectedLabel = options.find((o) => o.id === value)?.title ?? ALL_OPTION_LABEL;
+  const selectedLabel = options.find((o) => o.id === value)?.title ?? allLabel;
 
   useEffect(() => {
     setActiveIndex(0);

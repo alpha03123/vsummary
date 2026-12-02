@@ -20,7 +20,7 @@ export const DEFAULT_STUDIO_PANELS = ["preview::default", "ai-summary::default"]
 export const DEFAULT_SERIES_STUDIO_PANELS = ["series-overview::default"];
 const LEGACY_SERIES_DEFAULTS = [["ai-chat::default"], ["studio::default"]];
 export const STUDIO_PANEL_TYPES = new Set([
-  "studio", "preview", "overview", "ai-summary", "mindmap", "knowledge-cards", "study-plan", "courseware", "notes", "ai-chat", "series-overview", "series-mindmap", "series-study-plan",
+  "studio", "preview", "overview", "ai-summary", "mindmap", "knowledge-cards", "study-plan", "courseware", "notes", "ai-chat", "series-overview", "series-mindmap", "series-notes", "series-study-plan",
 ]);
 
 export function loadWorkspaceLayout(scope = "video", storage=window.localStorage) {
@@ -108,7 +108,7 @@ export function createPanelId(type) {
 
 export function isPanelAllowedForScope(type, scope) {
   if (scope === "series") {
-    return ["studio", "ai-chat", "series-overview", "series-mindmap", "series-study-plan"].includes(type);
+    return ["studio", "ai-chat", "series-overview", "series-mindmap", "series-notes", "series-study-plan"].includes(type);
   }
   return ["studio", "preview", "overview", "ai-summary", "mindmap", "knowledge-cards", "study-plan", "courseware", "notes", "ai-chat"].includes(type);
 }

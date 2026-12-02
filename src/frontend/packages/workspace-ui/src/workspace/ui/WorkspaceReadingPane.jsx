@@ -54,6 +54,11 @@ const WorkspaceSeriesMindmapView = lazy(() =>
     default: module.WorkspaceSeriesMindmapView,
   })),
 );
+const WorkspaceSeriesNotesView = lazy(() =>
+  import("./views/WorkspaceSeriesNotesView").then((module) => ({
+    default: module.WorkspaceSeriesNotesView,
+  })),
+);
 const WorkspaceSeriesOverviewView = lazy(() =>
   import("./views/WorkspaceSeriesOverviewView").then((module) => ({
     default: module.WorkspaceSeriesOverviewView,
@@ -127,6 +132,7 @@ export function WorkspaceReadingPane({
   onGenerateKnowledgeCards,
   onClearKnowledgeCardsFeedback,
   onOpenSeriesStudyPlan,
+  onOpenVideoTool,
   onGenerateSeriesStudyPlan,
   onGenerateVideoCourseware,
   onGenerateAiSummary,
@@ -221,7 +227,7 @@ export function WorkspaceReadingPane({
             {/* The series overview pins each video's title; pull the scroller up over the pane's top padding
                 so the title sticks right under the panel header instead of 24px below it. */}
             <div className={`relative min-h-0 flex-1 ${isMindmapTool ? "overflow-hidden" : "overflow-y-auto"} ${
-              toolId === "series-overview" ? "-mt-4 pt-4 @[480px]:-mt-6 @[480px]:pt-6" : ""
+              toolId === "series-overview" || toolId === "series-notes" ? "-mt-4 pt-4 @[480px]:-mt-6 @[480px]:pt-6" : ""
             }`}>
               <Suspense fallback={<WorkspaceToolLoadingState toolName={currentToolMeta.label} />}>
                   {isSeriesHome ? (
@@ -247,6 +253,19 @@ export function WorkspaceReadingPane({
                       theme={ui?.theme}
                     />
                   ) : null}
+                  {toolId === "series-notes" ? (
+                    <WorkspaceSeriesNotesView
+                      activeSeries={activeSeries}
+                      onOpenVideoNotes={(videoId) => {
+                        if (onOpenVideoTool) {
+                          onOpenVideoTool(activeSeries.id, videoId, "notes");
+                        } else {
+                          onSelectVideo(activeSeries.id, videoId);
+                          onSelectTool("notes");
+                        }
+                      }}
+                    />
+                  ) : null}
                   {toolId === "series-overview" ? (
                     <WorkspaceSeriesOverviewView
                       activeSeries={activeSeries}
@@ -255,8 +274,12 @@ export function WorkspaceReadingPane({
                       loading={seriesOverviewLoading}
                       citationFocus={citationFocus}
                       onOpenVideoOverview={(videoId) => {
-                        onSelectVideo(activeSeries.id, videoId);
-                        onSelectTool("overview");
+                        if (onOpenVideoTool) {
+                          onOpenVideoTool(activeSeries.id, videoId, "overview");
+                        } else {
+                          onSelectVideo(activeSeries.id, videoId);
+                          onSelectTool("overview");
+                        }
                       }}
                     />
                   ) : null}

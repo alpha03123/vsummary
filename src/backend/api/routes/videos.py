@@ -633,6 +633,15 @@ def get_video_notes(series_id: str, video_id: str, container: WorkspaceServicesD
     return VideoNotesResponse.from_model(video_notes)
 
 
+@router.get("/api/series/{series_id}/notes")
+def get_series_notes(series_id: str, container: WorkspaceServicesDep) -> dict[str, object]:
+    """GET /api/series/{series_id}/notes — 系列内所有视频的手写笔记，只含有笔记的视频。"""
+    videos = container.linked_series_workspace.get_series_notes(series_id)
+    if videos is None:
+        raise HTTPException(status_code=404, detail=f"series not found '{series_id}'")
+    return {"series_id": series_id, "videos": [VideoNotesResponse.from_model(item).model_dump() for item in videos]}
+
+
 @router.get("/api/videos/{series_id}/{video_id}/ai-summary", response_model=VideoAiSummaryResponse)
 def get_video_ai_summary(series_id: str, video_id: str, container: WorkspaceServicesDep) -> VideoAiSummaryResponse:
     summary = container.get_video_ai_summary.run(series_id, video_id)

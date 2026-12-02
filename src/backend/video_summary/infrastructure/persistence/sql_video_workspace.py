@@ -1207,6 +1207,24 @@ class SqlVideoWorkspace:
             rows = session.execute(text("SELECT id,title,content,source,created_at,updated_at FROM notes WHERE video_id=:video AND deleted_at IS NULL AND source='manual' ORDER BY updated_at DESC"), {"video": video_id}).mappings().all()
         return VideoNotesDTO(series_id=series_id, video_id=video_id, title=title, notes=[VideoNoteDTO(id=row["id"], title=row["title"], content=row["content"], source=row["source"], created_at=row["created_at"].isoformat(), updated_at=row["updated_at"].isoformat()) for row in rows])
 
+    def get_series_notes(self, series_id: str) -> list[VideoNotesDTO] | None:
+        """Manual notes of every video in a series, one query; `None` when the series does not exist."""
+        with self._sessions() as session:
+            exists = session.execute(text("SELECT 1 FROM series WHERE id=:series AND workspace_id=:workspace AND deleted_at IS NULL"),
+                {"series": series_id, "workspace": self._workspace_id}).scalar()
+            if exists is None:
+                return None
+            rows = session.execute(text("""SELECT v.id AS video_id,v.title AS video_title,n.id,n.title,n.content,n.source,n.created_at,n.updated_at
+                FROM notes n JOIN videos v ON v.id=n.video_id
+                WHERE v.series_id=:series AND v.deleted_at IS NULL AND n.deleted_at IS NULL AND n.source='manual'
+                ORDER BY v.created_at,n.updated_at DESC"""), {"series": series_id}).mappings().all()
+        grouped: dict[str, VideoNotesDTO] = {}
+        for row in rows:
+            entry = grouped.setdefault(row["video_id"], VideoNotesDTO(series_id=series_id, video_id=row["video_id"], title=row["video_title"], notes=[]))
+            entry.notes.append(VideoNoteDTO(id=row["id"], title=row["title"], content=row["content"], source=row["source"],
+                created_at=row["created_at"].isoformat(), updated_at=row["updated_at"].isoformat()))
+        return list(grouped.values())
+
     def create_video_note(self, series_id: str, video_id: str, *, title: str, content: str, source: str) -> VideoNoteDTO | None:
         if not title.strip() or not content.strip() or source not in {"manual", "agent"}:
             raise ValueError("Invalid note payload.")

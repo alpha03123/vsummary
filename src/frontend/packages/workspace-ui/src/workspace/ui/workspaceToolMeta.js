@@ -98,6 +98,12 @@ export const SERIES_TOOL_TILES = {
     icon: Network,
     ...SHARED_TOOL_VISUALS,
   },
+  "series-notes": {
+    label: "全局笔记",
+    description: "各视频笔记汇总",
+    icon: StickyNote,
+    ...SHARED_TOOL_VISUALS,
+  },
   "series-study-plan": {
     label: "课程学习计划",
     description: "按天安排整门课程",
@@ -110,6 +116,7 @@ export const SERIES_TOOL_TILES = {
 export const SERIES_STUDIO_TOOL_TILES = {
   "series-overview": SERIES_TOOL_TILES["series-overview"],
   "series-mindmap": SERIES_TOOL_TILES["series-mindmap"],
+  "series-notes": SERIES_TOOL_TILES["series-notes"],
   "series-study-plan": SERIES_TOOL_TILES["series-study-plan"],
   "ai-chat": TOOL_TILES["ai-chat"],
 };

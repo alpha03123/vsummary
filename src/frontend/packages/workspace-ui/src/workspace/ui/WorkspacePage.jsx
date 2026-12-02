@@ -278,6 +278,24 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
     openStudioPanel(pendingSeriesTool, "row", getStudioPanelIds(layout.studioLayout)[0] ?? null);
   }, [pendingSeriesTool, studioScope]);
 
+  // From a series view ("进入视频概括" / "进入视频笔记"): select the video, then show the tool once the
+  // video scope is active. Setting it right away does nothing — the series scope rejects video tools.
+  const [pendingVideoTool, setPendingVideoTool] = useState(null);
+  function openVideoTool(seriesId, videoId, toolId) {
+    setPendingVideoTool({ videoId, toolId });
+    actions.selectVideo(seriesId, videoId);
+  }
+  useEffect(() => {
+    if (!pendingVideoTool || studioScope !== "video" || selectedVideo?.id !== pendingVideoTool.videoId) return;
+    setPendingVideoTool(null);
+    const existing = getStudioPanelIds(layout.studioLayout).find((panelId) => (layout.panelTools[panelId] ?? getPanelType(panelId)) === pendingVideoTool.toolId);
+    if (existing) {
+      setFocusedPanel(existing);
+    } else {
+      openStudioPanel(pendingVideoTool.toolId, "row", getStudioPanelIds(layout.studioLayout)[0] ?? null);
+    }
+  }, [pendingVideoTool, studioScope, selectedVideo?.id]);
+
   function openChatCitationReference(reference) {
     chat.openCitationReference(reference);
   }
@@ -406,8 +424,8 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
     if (toolId === "ai-chat") {
       return <WorkspaceChatPanel {...chatPanelProps} />;
     }
-    if (toolId === "series-overview" || toolId === "series-mindmap" || toolId === "series-study-plan") {
-      return <WorkspaceVideoScopePane page={page} panelToolId={toolId} onPanelSelectTool={(nextTool) => setPanelTool(panelId, nextTool)} embeddedInStudioPanel />;
+    if (toolId === "series-overview" || toolId === "series-mindmap" || toolId === "series-notes" || toolId === "series-study-plan") {
+      return <WorkspaceVideoScopePane page={page} panelToolId={toolId} onPanelSelectTool={(nextTool) => setPanelTool(panelId, nextTool)} onOpenVideoTool={openVideoTool} embeddedInStudioPanel />;
     }
     return <WorkspaceVideoScopePane page={page} panelToolId={toolId} onPanelSelectTool={(nextTool) => setPanelTool(panelId, nextTool)} embeddedInStudioPanel onOpenSeriesStudyPlan={openSeriesStudyPlan} playbackTime={playbackTime} followOverviewPlayback={followOverviewPlayback} onFollowOverviewPlaybackChange={setFollowOverviewPlayback} />;
   }

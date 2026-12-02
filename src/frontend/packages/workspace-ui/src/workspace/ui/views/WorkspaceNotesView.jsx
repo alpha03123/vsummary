@@ -8,7 +8,7 @@ import { WorkspaceMarkdownMessage } from "../shared/WorkspaceMarkdownMessage";
 
 // 笔记时间戳由后端以 UTC 存储（形如 2026-09-17T11:30:16.056886Z），
 // 这里统一转换为浏览器本地时区后再展示，避免直接截断字符串导致显示成 UTC 时间。
-function formatNoteTimestamp(value) {
+export function formatNoteTimestamp(value) {
   if (!value) {
     return "";
   }
