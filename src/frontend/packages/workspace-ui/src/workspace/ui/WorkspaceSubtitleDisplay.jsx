@@ -14,9 +14,14 @@ export function WorkspaceSubtitleDisplay({ videoRef, subtitleTrackRef, subtitleS
   const containerRef = useRef(null);
 
   useEffect(() => {
+    if (!enabled) {
+      setText("");
+      return undefined;
+    }
     const trackElement = subtitleTrackRef.current;
     const track = trackElement?.track;
     if (!track) {
+      setText("");
       return undefined;
     }
     const sync = () => setText(activeCueText(track));
@@ -33,7 +38,7 @@ export function WorkspaceSubtitleDisplay({ videoRef, subtitleTrackRef, subtitleS
       video?.removeEventListener("timeupdate", sync);
       video?.removeEventListener("loadeddata", sync);
     };
-  }, [subtitleSource, subtitleTrackRef, videoRef]);
+  }, [enabled, subtitleSource, subtitleTrackRef, videoRef]);
 
   useEffect(() => {
     const move = (event) => {

@@ -270,6 +270,7 @@ async function generateSeriesSummaries(seriesId, options = {}) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
+      video_ids: Array.isArray(options.videoIds) ? options.videoIds : undefined,
       transcript_enhancement_enabled:
         typeof options.transcriptEnhancementEnabled === "boolean"
           ? options.transcriptEnhancementEnabled

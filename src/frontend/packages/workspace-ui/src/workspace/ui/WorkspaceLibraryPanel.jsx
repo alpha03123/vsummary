@@ -15,6 +15,7 @@ import {
   Trash2,
   Square,
   CheckSquare,
+  MinusSquare,
   X,
   Pencil,
   FileArchive,
@@ -23,7 +24,12 @@ import {
   Network,
   Download,
   ChevronDown,
+  ChevronRight,
   Check,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  FolderMinus,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { createPortal } from "react-dom";
@@ -35,6 +41,16 @@ import { WorkspaceOverflowMenu } from "./shared/WorkspaceOverflowMenu";
 import { WorkspaceSelectionBar } from "./shared/WorkspaceSelectionControls";
 import { WorkspaceCover, formatDuration } from "./shared/WorkspaceCover";
 import { AI_SUMMARY_TEMPLATES, getAiSummaryTemplate } from "../model/aiSummaryTemplates";
+import {
+  assignVideosToSeriesFolder,
+  createSeriesFolder,
+  dissolveSeriesFolder,
+  loadSeriesFolders,
+  persistSeriesFolders,
+  pruneSeriesFoldersVideos,
+  renameSeriesFolder,
+  toggleSeriesFolderCollapsed,
+} from "./seriesFolderGroups";
 
 const slideTransition = { type: "spring", stiffness: 350, damping: 25, mass: 0.8 };
 
@@ -725,6 +741,7 @@ export function WorkspaceLibraryPanel({
   allowSourceRegeneration = true,
   summaryStyleInFooter = true,
   activeSeries,
+  preferenceStorage = null,
   indexSnapshot = null,
   selectedContextType,
   selectedVideo,
@@ -741,6 +758,7 @@ export function WorkspaceLibraryPanel({
   onProcessLinkedVideo,
   onRelinkVideo,
   onGenerateSeries,
+  onGenerateSelectedVideos = null,
   onCancelGeneration,
   onDownloadVideo,
   onAddPlaygroundVideo,
@@ -789,11 +807,52 @@ export function WorkspaceLibraryPanel({
   const [overflowOpen, setOverflowOpen] = useState(false);
   const [seriesExportOpen, setSeriesExportOpen] = useState(false);
   const [seriesExportScope, setSeriesExportScope] = useState("all");
+  const [folderState, setFolderState] = useState(() => loadSeriesFolders(activeSeries?.id, preferenceStorage));
+  const [creatingFolderOpen, setCreatingFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [editingFolderId, setEditingFolderId] = useState(null);
+  const [editingFolderName, setEditingFolderName] = useState("");
+  const [openFolderMenuId, setOpenFolderMenuId] = useState(null);
+  const [bulkFolderMenuOpen, setBulkFolderMenuOpen] = useState(false);
+  const [bulkNewFolderName, setBulkNewFolderName] = useState("");
+  const lastAnchorVideoIdRef = useRef(null);
+
+  const updateFolderState = (updater) => {
+    setFolderState((current) => {
+      const next = typeof updater === "function" ? updater(current) : updater;
+      if (next !== current && activeSeries?.id) {
+        persistSeriesFolders(activeSeries.id, next, preferenceStorage);
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    setFolderState(loadSeriesFolders(activeSeries?.id, preferenceStorage));
+    setCreatingFolderOpen(false);
+    setNewFolderName("");
+    setEditingFolderId(null);
+    setEditingFolderName("");
+    setOpenFolderMenuId(null);
+    setBulkFolderMenuOpen(false);
+    setBulkNewFolderName("");
+    lastAnchorVideoIdRef.current = null;
+  }, [activeSeries?.id, preferenceStorage]);
+
   useEffect(() => {
     const existingIds = new Set(videos.map((video) => video.id));
     setSelectedVideoIds((current) => current.filter((videoId) => existingIds.has(videoId)));
-  }, [videos]);
+    setFolderState((current) => {
+      const pruned = pruneSeriesFoldersVideos(current, existingIds);
+      if (pruned !== current && activeSeries?.id) {
+        persistSeriesFolders(activeSeries.id, pruned, preferenceStorage);
+      }
+      return pruned;
+    });
+  }, [activeSeries?.id, preferenceStorage, videos]);
+
   const normalizedFilter = filterText.trim().toLowerCase();
+  const hasActiveFilter = Boolean(normalizedFilter) || statusFilter !== "all";
   const isVideoCompleteForMode = (video) => processingMode === "transcript" ? video.hasTranscript : video.processed;
   const generatedCount = useMemo(() => videos.filter(isVideoCompleteForMode).length, [processingMode, videos]);
   const pendingCount = useMemo(() => videos.filter((video) => !isVideoCompleteForMode(video)).length, [processingMode, videos]);
@@ -814,15 +873,263 @@ export function WorkspaceLibraryPanel({
       return haystacks.some((value) => value.includes(normalizedFilter));
     });
   }, [normalizedFilter, processingMode, statusFilter, videos]);
+
+  const folderGroups = useMemo(() => {
+    if (isPlayground || folderState.folders.length === 0) {
+      return [];
+    }
+    return folderState.folders
+      .map((folder) => ({
+        folder,
+        videos: filteredVideos.filter((video) => folderState.videoFolderMap[video.id] === folder.id),
+      }))
+      .filter((group) => !hasActiveFilter || group.videos.length > 0);
+  }, [filteredVideos, folderState.folders, folderState.videoFolderMap, hasActiveFilter, isPlayground]);
+
+  const ungroupedVideos = useMemo(() => {
+    if (isPlayground || folderState.folders.length === 0) {
+      return filteredVideos;
+    }
+    return filteredVideos.filter((video) => !folderState.videoFolderMap[video.id]);
+  }, [filteredVideos, folderState.folders.length, folderState.videoFolderMap, isPlayground]);
+
+  const visibleOrderedVideoIds = useMemo(() => {
+    const ids = [];
+    for (const group of folderGroups) {
+      if (!group.folder.collapsed) {
+        for (const video of group.videos) {
+          ids.push(video.id);
+        }
+      }
+    }
+    for (const video of ungroupedVideos) {
+      ids.push(video.id);
+    }
+    return ids;
+  }, [folderGroups, ungroupedVideos]);
+
   const selectedVideoSet = useMemo(() => new Set(selectedVideoIds), [selectedVideoIds]);
   const selectedCount = selectedVideoIds.length;
+  const pendingSelectedVideoIds = useMemo(
+    () => videos
+      .filter((video) => selectedVideoSet.has(video.id) && !isVideoCompleteForMode(video))
+      .map((video) => video.id),
+    [processingMode, selectedVideoSet, videos],
+  );
+  const selectedHasFolderAssignment = useMemo(
+    () => selectedVideoIds.some((videoId) => Boolean(folderState.videoFolderMap[videoId])),
+    [folderState.videoFolderMap, selectedVideoIds],
+  );
+  const canGenerateSelected = Boolean(onGenerateSelectedVideos || onGenerateSeries);
+
+  const triggerGenerateSelected = (videoIds) => {
+    if (!videoIds.length || seriesHasActiveWork || isGeneratingSeries) {
+      return;
+    }
+    if (onGenerateSelectedVideos) {
+      onGenerateSelectedVideos(videoIds);
+    } else {
+      onGenerateSeries?.({ videoIds });
+    }
+    setSelectedVideoIds([]);
+    setBulkFolderMenuOpen(false);
+  };
+
   const toggleVideoSelection = (videoId) => {
     setSelectedVideoIds((current) => current.includes(videoId)
       ? current.filter((id) => id !== videoId)
       : [...current, videoId]);
   };
+
+  const applyRangeSelection = (targetVideoId) => {
+    const targetIndex = visibleOrderedVideoIds.indexOf(targetVideoId);
+    if (targetIndex < 0) {
+      toggleVideoSelection(targetVideoId);
+      lastAnchorVideoIdRef.current = targetVideoId;
+      return;
+    }
+    const anchorId = lastAnchorVideoIdRef.current ?? selectedVideo?.id ?? targetVideoId;
+    const anchorIndex = visibleOrderedVideoIds.indexOf(anchorId);
+    if (anchorIndex < 0) {
+      toggleVideoSelection(targetVideoId);
+      lastAnchorVideoIdRef.current = targetVideoId;
+      return;
+    }
+    const start = Math.min(anchorIndex, targetIndex);
+    const end = Math.max(anchorIndex, targetIndex);
+    const rangeIds = visibleOrderedVideoIds.slice(start, end + 1);
+    const shouldSelect = !selectedVideoSet.has(targetVideoId);
+    setSelectedVideoIds((current) => {
+      const nextSet = new Set(current);
+      for (const id of rangeIds) {
+        if (shouldSelect) {
+          nextSet.add(id);
+        } else {
+          nextSet.delete(id);
+        }
+      }
+      return [...nextSet];
+    });
+    lastAnchorVideoIdRef.current = targetVideoId;
+  };
+
+  const handleVideoRowClick = (event, video) => {
+    if (!isPlayground && !seriesHasActiveWork) {
+      if (event.shiftKey) {
+        event.preventDefault();
+        window.getSelection?.()?.removeAllRanges?.();
+        applyRangeSelection(video.id);
+        return;
+      }
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        toggleVideoSelection(video.id);
+        lastAnchorVideoIdRef.current = video.id;
+        return;
+      }
+    }
+    lastAnchorVideoIdRef.current = video.id;
+    onSelectVideo(activeSeries.id, video.id);
+  };
+
+  const handleVideoCheckboxClick = (event, video) => {
+    event.stopPropagation();
+    if (event.shiftKey) {
+      event.preventDefault();
+      window.getSelection?.()?.removeAllRanges?.();
+      applyRangeSelection(video.id);
+      return;
+    }
+    toggleVideoSelection(video.id);
+    lastAnchorVideoIdRef.current = video.id;
+  };
+
+  const toggleFolderSelection = (folderVideos) => {
+    const folderIds = folderVideos.map((video) => video.id);
+    if (!folderIds.length) {
+      return;
+    }
+    const allSelected = folderIds.every((id) => selectedVideoSet.has(id));
+    setSelectedVideoIds((current) => {
+      const nextSet = new Set(current);
+      for (const id of folderIds) {
+        if (allSelected) {
+          nextSet.delete(id);
+        } else {
+          nextSet.add(id);
+        }
+      }
+      return [...nextSet];
+    });
+    lastAnchorVideoIdRef.current = folderIds[folderIds.length - 1];
+  };
+
   const selectFilteredVideos = () => {
     setSelectedVideoIds(filteredVideos.map((video) => video.id));
+  };
+
+  const submitCreateHeaderFolder = (event) => {
+    event.preventDefault();
+    const trimmed = newFolderName.trim();
+    if (!trimmed) {
+      return;
+    }
+    updateFolderState((current) => createSeriesFolder(current, trimmed, []));
+    setNewFolderName("");
+    setCreatingFolderOpen(false);
+  };
+
+  const submitBulkCreateFolder = (event) => {
+    event.preventDefault();
+    const trimmed = bulkNewFolderName.trim();
+    if (!trimmed || selectedVideoIds.length === 0) {
+      return;
+    }
+    updateFolderState((current) => createSeriesFolder(current, trimmed, selectedVideoIds));
+    setBulkNewFolderName("");
+    setBulkFolderMenuOpen(false);
+    setSelectedVideoIds([]);
+  };
+
+  const submitRenameFolder = (folderId) => {
+    const trimmed = editingFolderName.trim();
+    if (trimmed) {
+      updateFolderState((current) => renameSeriesFolder(current, folderId, trimmed));
+    }
+    setEditingFolderId(null);
+    setEditingFolderName("");
+  };
+
+  const renderVideoRow = (video, index) => {
+    const isActive = video.id === selectedVideo?.id && selectedContextType !== "series";
+    const indexState = indexSnapshot?.seriesId === activeSeries?.id ? indexSnapshot.videoStates?.[video.id] : null;
+    const selected = selectedVideoSet.has(video.id);
+    return (
+      <div
+        key={video.id}
+        role="button"
+        tabIndex={0}
+        title={getVideoMediaIdentifier(video) || undefined}
+        className={`group/video motion-stagger relative z-10 flex cursor-pointer gap-3 rounded-xl px-2.5 py-2 text-left outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent/30 ${
+          isActive
+            ? ""
+            : selected
+              ? "bg-accent/8 hover:bg-accent/12"
+              : "hover:bg-soft/70"
+        }`}
+        style={{ "--stagger-index": index }}
+        onClick={(event) => handleVideoRowClick(event, video)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onSelectVideo(activeSeries.id, video.id);
+          }
+        }}
+      >
+        {isActive && (
+          <motion.div
+            layoutId="library-bg"
+            className="absolute inset-0 -z-10 rounded-xl border border-line bg-soft"
+            transition={slideTransition}
+          />
+        )}
+        <div className="relative h-[45px] w-[80px] shrink-0 overflow-hidden rounded-lg border border-line-soft">
+          <WorkspaceCover url={video.coverUrl} seed={video.id} iconSize={15} className={!video.processed && (video.isLinked || video.status === "linked") ? "opacity-70 grayscale-[0.5]" : ""} />
+          {formatDuration(video.durationSeconds) ? (
+            <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 text-[10px] font-semibold tabular-nums leading-4 text-white">{formatDuration(video.durationSeconds)}</span>
+          ) : null}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className={`line-clamp-2 text-sm font-medium leading-snug ${isActive ? "text-strong" : "text-body"}`}>
+            {video.title}
+          </span>
+          {/* Only exceptions get a status line; a processed video is the normal case. */}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 empty:hidden">
+            <VideoBadge video={video} />
+            <VideoIndexBadge
+              state={indexState}
+              rebuilding={indexRebuildPending || indexSnapshot?.status === "running"}
+              onRebuild={rebuildIndex}
+            />
+          </span>
+        </div>
+        {!isPlayground ? (
+          <button
+            type="button"
+            disabled={seriesHasActiveWork}
+            onClick={(event) => handleVideoCheckboxClick(event, video)}
+            title="多选（支持 Shift 连选、Ctrl/Cmd 加减选）"
+            className={`-mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center self-start rounded-lg transition disabled:cursor-not-allowed disabled:opacity-50 ${selected
+                ? "text-accent"
+                : `text-faint hover:bg-surface hover:text-subtle ${selectedCount > 0 ? "" : "[@media(hover:hover)]:opacity-0 group-hover/video:opacity-100 group-focus-within/video:opacity-100"}`
+              }`}
+            aria-label={selected ? `取消选择 ${video.title}` : `选择 ${video.title}`}
+          >
+            {selected ? <CheckSquare size={16} /> : <Square size={16} />}
+          </button>
+        ) : null}
+      </div>
+    );
   };
   const seriesDeleteButton = getDeleteButtonState({
     isGeneratingSeries,
@@ -869,8 +1176,19 @@ export function WorkspaceLibraryPanel({
               open={overflowOpen}
               onOpenChange={setOverflowOpen}
               placement="bottom"
-              menuClassName="min-w-[140px]"
+              menuClassName="min-w-[152px]"
             >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOverflowOpen(false);
+                      setCreatingFolderOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 px-4 py-2.5 text-xs font-medium text-body hover:bg-muted"
+                  >
+                    <FolderPlus size={14} />
+                    新建分组文件夹
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -919,6 +1237,44 @@ export function WorkspaceLibraryPanel({
               添加 Playground 媒体
             </button>
           </div>
+        ) : null}
+
+        {!isPlayground && creatingFolderOpen ? (
+          <form onSubmit={submitCreateHeaderFolder} className="mb-4 flex items-center gap-1.5 rounded-2xl border border-accent/35 bg-surface p-1.5">
+            <FolderPlus size={14} className="ml-2 shrink-0 text-accent" aria-hidden="true" />
+            <input
+              type="text"
+              autoFocus
+              value={newFolderName}
+              onChange={(event) => setNewFolderName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setCreatingFolderOpen(false);
+                  setNewFolderName("");
+                }
+              }}
+              placeholder="输入分组文件夹名称"
+              className="min-w-0 flex-1 bg-transparent px-1.5 py-1 text-xs text-body outline-none placeholder:text-ghost"
+            />
+            <button
+              type="submit"
+              disabled={!newFolderName.trim()}
+              className="rounded-xl bg-accent px-2.5 py-1 text-xs font-semibold text-on-accent transition hover:bg-accent/90 disabled:opacity-40"
+            >
+              创建
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCreatingFolderOpen(false);
+                setNewFolderName("");
+              }}
+              aria-label="取消创建文件夹"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-xl text-faint hover:bg-soft hover:text-body"
+            >
+              <X size={13} />
+            </button>
+          </form>
         ) : null}
 
         {!isPlayground ? (
@@ -1009,77 +1365,172 @@ export function WorkspaceLibraryPanel({
 
           {/* Names the second level, so the list does not read as a caption of the series row. No
               "click to switch" hint: small instruction text gets skipped; the rows themselves must look clickable. */}
-          {showSeriesScope && filteredVideos.length > 0 ? (
+          {showSeriesScope && (filteredVideos.length > 0 || folderGroups.length > 0) ? (
             <p className="mb-1 px-2.5 text-xs font-semibold text-faint">单个视频</p>
           ) : null}
 
-          {filteredVideos.map((video, index) => {
-            const isActive = video.id === selectedVideo?.id && selectedContextType !== "series";
-            const indexState = indexSnapshot?.seriesId === activeSeries?.id ? indexSnapshot.videoStates?.[video.id] : null;
-            const selected = selectedVideoSet.has(video.id);
+          {folderGroups.map(({ folder, videos: folderVideos }) => {
+            const folderSelectedCount = folderVideos.filter((video) => selectedVideoSet.has(video.id)).length;
+            const folderAllSelected = folderVideos.length > 0 && folderSelectedCount === folderVideos.length;
+            const folderSomeSelected = folderSelectedCount > 0 && !folderAllSelected;
+            const pendingFolderVideoIds = folderVideos
+              .filter((video) => !isVideoCompleteForMode(video))
+              .map((video) => video.id);
+            const isEditing = editingFolderId === folder.id;
+            const menuOpen = openFolderMenuId === folder.id;
             return (
-              <div
-                key={video.id}
-                role="button"
-                tabIndex={0}
-                title={getVideoMediaIdentifier(video) || undefined}
-                className={`group/video motion-stagger relative z-10 flex cursor-pointer gap-3 rounded-xl px-2.5 py-2 text-left outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent/30 ${isActive ? "" : "hover:bg-soft/70"}`}
-                style={{ "--stagger-index": index }}
-                onClick={() => onSelectVideo(activeSeries.id, video.id)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    onSelectVideo(activeSeries.id, video.id);
-                  }
-                }}
-              >
-                {isActive && (
-                  <motion.div
-                    layoutId="library-bg"
-                    className="absolute inset-0 -z-10 rounded-xl border border-line bg-soft"
-                    transition={slideTransition}
-                  />
-                )}
-                <div className="relative h-[45px] w-[80px] shrink-0 overflow-hidden rounded-lg border border-line-soft">
-                  <WorkspaceCover url={video.coverUrl} seed={video.id} iconSize={15} className={!video.processed && (video.isLinked || video.status === "linked") ? "opacity-70 grayscale-[0.5]" : ""} />
-                  {formatDuration(video.durationSeconds) ? (
-                    <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 text-[10px] font-semibold tabular-nums leading-4 text-white">{formatDuration(video.durationSeconds)}</span>
-                  ) : null}
-                </div>
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className={`line-clamp-2 text-sm font-medium leading-snug ${isActive ? "text-strong" : "text-body"}`}>
-                    {video.title}
-                  </span>
-                  {/* Only exceptions get a status line; a processed video is the normal case. */}
-                  <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 empty:hidden">
-                    <VideoBadge video={video} />
-                    <VideoIndexBadge
-                      state={indexState}
-                      rebuilding={indexRebuildPending || indexSnapshot?.status === "running"}
-                      onRebuild={rebuildIndex}
-                    />
-                  </span>
-                </div>
-                {!isPlayground ? (
+              <div key={folder.id} className="mb-1.5 rounded-2xl border border-line-soft/90 bg-surface/60">
+                <div className="group/folder flex items-center gap-1 px-2 py-1.5">
                   <button
                     type="button"
-                    disabled={seriesHasActiveWork}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      toggleVideoSelection(video.id);
-                    }}
-                    className={`-mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center self-start rounded-lg transition disabled:cursor-not-allowed disabled:opacity-50 ${selected
-                        ? "text-accent"
-                        : `text-faint hover:bg-surface hover:text-subtle ${selectedCount > 0 ? "" : "[@media(hover:hover)]:opacity-0 group-hover/video:opacity-100 group-focus-within/video:opacity-100"}`
-                      }`}
-                    aria-label={selected ? `取消选择 ${video.title}` : `选择 ${video.title}`}
+                    onClick={() => updateFolderState((current) => toggleSeriesFolderCollapsed(current, folder.id))}
+                    aria-expanded={!folder.collapsed}
+                    aria-label={folder.collapsed ? `展开文件夹 ${folder.name}` : `折叠文件夹 ${folder.name}`}
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-faint transition-colors hover:bg-soft hover:text-body"
                   >
-                    {selected ? <CheckSquare size={16} /> : <Square size={16} />}
+                    {folder.collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                   </button>
+                  {isEditing ? (
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        submitRenameFolder(folder.id);
+                      }}
+                      className="flex min-w-0 flex-1 items-center gap-1"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        value={editingFolderName}
+                        onChange={(event) => setEditingFolderName(event.target.value)}
+                        onBlur={() => submitRenameFolder(folder.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Escape") {
+                            setEditingFolderId(null);
+                            setEditingFolderName("");
+                          }
+                        }}
+                        className="min-w-0 flex-1 rounded-lg border border-accent/40 bg-surface px-2 py-0.5 text-xs font-semibold text-strong outline-none"
+                      />
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => updateFolderState((current) => toggleSeriesFolderCollapsed(current, folder.id))}
+                      className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg py-0.5 text-left transition-colors hover:text-strong"
+                      title={folder.name}
+                    >
+                      {folder.collapsed ? (
+                        <Folder size={14} className={`shrink-0 ${folderSelectedCount > 0 ? "text-accent" : "text-subtle"}`} />
+                      ) : (
+                        <FolderOpen size={14} className={`shrink-0 ${folderSelectedCount > 0 ? "text-accent" : "text-subtle"}`} />
+                      )}
+                      <span className="truncate text-xs font-semibold text-strong">{folder.name}</span>
+                      <span className="shrink-0 text-[11px] tabular-nums text-faint">
+                        {folderSelectedCount > 0 ? `${folderSelectedCount}/${folderVideos.length}` : folderVideos.length}
+                      </span>
+                    </button>
+                  )}
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <WorkspaceOverflowMenu
+                      open={menuOpen}
+                      onOpenChange={(nextOpen) => setOpenFolderMenuId(nextOpen ? folder.id : null)}
+                      placement="bottom"
+                      label={`文件夹操作：${folder.name}`}
+                      menuClassName="min-w-[168px]"
+                      triggerClassName={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-faint transition hover:bg-soft hover:text-body ${menuOpen ? "opacity-100" : "[@media(hover:hover)]:opacity-0 group-hover/folder:opacity-100 group-focus-within/folder:opacity-100"}`}
+                    >
+                      {canGenerateSelected ? (
+                        <button
+                          type="button"
+                          disabled={seriesHasActiveWork || isGeneratingSeries || pendingFolderVideoIds.length === 0}
+                          onClick={() => {
+                            setOpenFolderMenuId(null);
+                            triggerGenerateSelected(pendingFolderVideoIds);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-accent hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          {processingMode === "transcript" ? <Captions size={14} /> : <Sparkles size={14} />}
+                          {pendingFolderVideoIds.length > 0
+                            ? `${processingMode === "transcript" ? "获取此组字幕" : "处理此文件夹"} (${pendingFolderVideoIds.length})`
+                            : "此文件夹已全部完成"}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={seriesHasActiveWork || folderVideos.length === 0}
+                        onClick={() => {
+                          setOpenFolderMenuId(null);
+                          toggleFolderSelection(folderVideos);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-body hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45"
+                      >
+                        {folderAllSelected ? <Square size={14} /> : <CheckSquare size={14} />}
+                        {folderAllSelected ? "取消全选此文件夹" : "全选此文件夹"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenFolderMenuId(null);
+                          setEditingFolderId(folder.id);
+                          setEditingFolderName(folder.name);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-body hover:bg-muted"
+                      >
+                        <Pencil size={14} />
+                        重命名文件夹
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenFolderMenuId(null);
+                          updateFolderState((current) => dissolveSeriesFolder(current, folder.id));
+                        }}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-subtle hover:bg-muted hover:text-strong"
+                        title="只解散分组文件夹，不会删除任何视频"
+                      >
+                        <FolderMinus size={14} />
+                        解散文件夹（保留视频）
+                      </button>
+                    </WorkspaceOverflowMenu>
+                    <button
+                      type="button"
+                      disabled={seriesHasActiveWork || folderVideos.length === 0}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        toggleFolderSelection(folderVideos);
+                      }}
+                      title={folderAllSelected ? `取消全选「${folder.name}」内所有视频` : `全选「${folder.name}」内所有视频`}
+                      aria-label={folderAllSelected ? `取消全选 ${folder.name}` : `全选 ${folder.name}`}
+                      className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                        folderAllSelected || folderSomeSelected
+                          ? "text-accent"
+                          : "text-faint hover:bg-soft hover:text-subtle"
+                      }`}
+                    >
+                      {folderAllSelected ? <CheckSquare size={16} /> : folderSomeSelected ? <MinusSquare size={16} /> : <Square size={16} />}
+                    </button>
+                  </div>
+                </div>
+                {!folder.collapsed ? (
+                  <div className="flex flex-col gap-0.5 border-t border-line-soft/70 px-1.5 py-1">
+                    {folderVideos.length > 0 ? (
+                      folderVideos.map((video, index) => renderVideoRow(video, index))
+                    ) : (
+                      <p className="px-3 py-2 text-xs text-faint">暂无视频，勾选视频后可点击底栏“分组”移入</p>
+                    )}
+                  </div>
                 ) : null}
               </div>
             );
           })}
+
+          {folderGroups.length > 0 && ungroupedVideos.length > 0 ? (
+            <p className="mb-1 mt-1 px-2.5 text-xs font-semibold text-faint">未分组</p>
+          ) : null}
+
+          {ungroupedVideos.map((video, index) => renderVideoRow(video, index))}
+
           {!isPlayground && filteredVideos.length === 0 ? (
             <div className="workspace-elevated-panel rounded-2xl border border-dashed border-line/80 px-4 py-8 text-center text-sm text-subtle">
               当前筛选条件下没有匹配的视频。
@@ -1095,7 +1546,7 @@ export function WorkspaceLibraryPanel({
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: 16, opacity: 0 }}
               transition={{ type: "spring", stiffness: 400, damping: 28 }}
-              className="sticky bottom-3 z-20 mx-4 mb-3 mt-auto"
+              className="sticky bottom-3 z-20 mx-3 mb-3 mt-auto"
             >
               <WorkspaceSelectionBar
                 surface="raised"
@@ -1105,20 +1556,114 @@ export function WorkspaceLibraryPanel({
                 onSelectAll={selectFilteredVideos}
                 onClear={() => setSelectedVideoIds([])}
                 extra={
-                  <button
-                    type="button"
-                    disabled={seriesHasActiveWork}
-                    onClick={() => onRequestBulkDelete?.(selectedVideoIds)}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-danger-subtle px-3 py-1.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/15 disabled:cursor-not-allowed disabled:opacity-50"
-                    title={seriesHasActiveWork ? activeWorkSummary || "系列中有任务正在处理，暂不能批量删除" : "删除所选视频"}
-                  >
-                    <Trash2 size={14} />
-                    删除
-                  </button>
+                  <>
+                    {canGenerateSelected ? (
+                      <button
+                        type="button"
+                        disabled={seriesHasActiveWork || isGeneratingSeries || pendingSelectedVideoIds.length === 0}
+                        onClick={() => triggerGenerateSelected(pendingSelectedVideoIds)}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-accent/12 px-2.5 py-1.5 text-xs font-semibold text-accent transition-colors hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-45"
+                        title={
+                          seriesHasActiveWork || isGeneratingSeries
+                            ? activeWorkSummary || "系列中有任务正在处理"
+                            : pendingSelectedVideoIds.length === 0
+                              ? "所选视频均已处理"
+                              : processingMode === "transcript"
+                                ? `获取所选 ${pendingSelectedVideoIds.length} 个未获取视频的字幕`
+                                : `处理所选 ${pendingSelectedVideoIds.length} 个未处理视频`
+                        }
+                        aria-label={processingMode === "transcript" ? "获取所选字幕" : "处理所选视频"}
+                      >
+                        {processingMode === "transcript" ? <Captions size={14} /> : <Sparkles size={14} />}
+                        <span className="hidden @[21rem]:inline">{processingMode === "transcript" ? "字幕" : "处理"}</span>
+                      </button>
+                    ) : null}
+                    <WorkspaceOverflowMenu
+                      open={bulkFolderMenuOpen}
+                      onOpenChange={(nextOpen) => {
+                        setBulkFolderMenuOpen(nextOpen);
+                        if (!nextOpen) setBulkNewFolderName("");
+                      }}
+                      placement="top"
+                      label="将所选视频放入分组文件夹"
+                      menuClassName="w-60 p-2"
+                      triggerClassName="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-subtle transition-colors hover:bg-surface hover:text-strong hover:shadow-sm"
+                      triggerContent={
+                        <>
+                          <FolderPlus size={14} aria-hidden="true" />
+                          <span className="hidden @[22rem]:inline">分组</span>
+                        </>
+                      }
+                    >
+                      <form onSubmit={submitBulkCreateFolder} className="mb-1.5 flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={bulkNewFolderName}
+                          onChange={(event) => setBulkNewFolderName(event.target.value)}
+                          placeholder="新建文件夹名称…"
+                          className="min-w-0 flex-1 rounded-xl border border-line bg-surface px-2.5 py-1.5 text-xs text-body outline-none focus:border-accent/50"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!bulkNewFolderName.trim()}
+                          className="shrink-0 rounded-xl bg-accent px-2.5 py-1.5 text-xs font-semibold text-on-accent transition hover:bg-accent/90 disabled:opacity-40"
+                        >
+                          新建
+                        </button>
+                      </form>
+                      {folderState.folders.length > 0 ? (
+                        <div className="max-h-40 space-y-0.5 overflow-y-auto border-t border-line-soft pt-1.5">
+                          <p className="px-2 py-0.5 text-[11px] font-semibold text-faint">移入已有文件夹</p>
+                          {folderState.folders.map((folder) => (
+                            <button
+                              key={folder.id}
+                              type="button"
+                              onClick={() => {
+                                updateFolderState((current) => assignVideosToSeriesFolder(current, folder.id, selectedVideoIds));
+                                setBulkFolderMenuOpen(false);
+                                setSelectedVideoIds([]);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-body transition hover:bg-muted hover:text-strong"
+                            >
+                              <Folder size={13} className="shrink-0 text-subtle" />
+                              <span className="truncate">{folder.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      {selectedHasFolderAssignment ? (
+                        <div className="mt-1.5 border-t border-line-soft pt-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateFolderState((current) => assignVideosToSeriesFolder(current, null, selectedVideoIds));
+                              setBulkFolderMenuOpen(false);
+                              setSelectedVideoIds([]);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-subtle transition hover:bg-muted hover:text-strong"
+                          >
+                            <FolderMinus size={13} className="shrink-0" />
+                            移出当前文件夹
+                          </button>
+                        </div>
+                      ) : null}
+                    </WorkspaceOverflowMenu>
+                    <button
+                      type="button"
+                      disabled={seriesHasActiveWork}
+                      onClick={() => onRequestBulkDelete?.(selectedVideoIds)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-danger-subtle px-2.5 py-1.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/15 disabled:cursor-not-allowed disabled:opacity-50"
+                      title={seriesHasActiveWork ? activeWorkSummary || "系列中有任务正在处理，暂不能批量删除" : "删除所选视频"}
+                      aria-label="删除所选视频"
+                    >
+                      <Trash2 size={14} />
+                      <span className="hidden @[21rem]:inline">删除</span>
+                    </button>
+                  </>
                 }
               />
               {seriesHasActiveWork ? (
-                <p className="mt-1.5 px-2 text-xs leading-relaxed text-warning">{activeWorkSummary || "系列中有任务正在处理，暂不能批量删除。"}</p>
+                <p className="mt-1.5 px-2 text-xs leading-relaxed text-warning">{activeWorkSummary || "系列中有任务正在处理，暂不能批量操作。"}</p>
               ) : null}
             </motion.div>
           )}

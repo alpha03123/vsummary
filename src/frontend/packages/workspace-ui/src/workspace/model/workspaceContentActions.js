@@ -376,14 +376,20 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
     }
   }
 
-  async function onGenerateSeries() {
+  async function onGenerateSeries(options = null) {
     if (!state.selectedSeriesId) {
       return;
     }
 
     const seriesId = state.selectedSeriesId;
     const processingMode = state.processingMode;
-    const pendingVideos = getPendingVideosForSeriesGeneration(state.library, seriesId, processingMode);
+    const requestedVideoIds = Array.isArray(options?.videoIds)
+      ? [...new Set(options.videoIds.filter((id) => typeof id === "string" && id))]
+      : null;
+    const allPendingVideos = getPendingVideosForSeriesGeneration(state.library, seriesId, processingMode);
+    const pendingVideos = requestedVideoIds
+      ? allPendingVideos.filter((video) => requestedVideoIds.includes(video.id))
+      : allPendingVideos;
     if (!pendingVideos.length) {
       return;
     }
@@ -399,6 +405,7 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
     activeSeriesCancellationRef.current = cancellation;
     try {
       const submitted = await generateSeriesSummaries(seriesId, {
+        videoIds: requestedVideoIds ? pendingVideos.map((video) => video.id) : undefined,
         transcriptEnhancementEnabled: state.ui.transcriptEnhancementEnabled,
         runId,
         processingMode,

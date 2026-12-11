@@ -28,6 +28,7 @@ export function WorkspaceVideoPlayer({
     subtitleTrackRef,
     subtitleSource,
     subtitlesEnabled,
+    onSubtitlesEnabledChange,
   });
 
   useEffect(() => {

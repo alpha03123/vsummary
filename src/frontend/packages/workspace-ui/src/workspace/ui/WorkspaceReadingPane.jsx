@@ -8,11 +8,8 @@ import { buildWorkspaceToolExportActions } from "./workspaceToolExports";
 import { isPlaygroundSeries, isSpecialSeries } from "../model/workspaceControllerConstants";
 import {
   SERIES_TOOL_TILES,
-  SERIES_STUDIO_TOOL_TILES,
-  SOURCE_MISSING_STATUS,
-  TOOL_TILES,
-  describeToolState,
-  getToolState,
+  buildStudioToolOptions,
+  resolveSeriesToolStatus,
   resolveToolMeta,
 } from "./workspaceToolMeta";
 
@@ -156,7 +153,6 @@ export function WorkspaceReadingPane({
   const isMindmapTool = toolId === "mindmap" || toolId === "series-mindmap";
   const isPlaygroundHome = isPlaygroundSeries(activeSeries) && !selectedVideo;
   const seriesVideos = activeSeries?.videos ?? [];
-  const processedSeriesCount = seriesVideos.filter((video) => video.processed).length;
   const currentToolMeta = resolveToolMeta(toolId);
   const rawPreviewSource = tools?.preview?.previewUrl ?? previewUrl;
   const previewSource = rawPreviewSource ? api.resourceUrl(rawPreviewSource) : undefined;
@@ -167,7 +163,6 @@ export function WorkspaceReadingPane({
     seriesOverviewSummariesByVideoId,
     seriesOverviewLoading,
   });
-  const sourceMissing = selectedVideo?.status === "source_missing";
 
   function openAiSummaryTranscript(reference) {
     if (!reference || !Number.isFinite(reference.seconds)) {
@@ -293,44 +288,16 @@ export function WorkspaceReadingPane({
                         />
                       ) : (
                         <WorkspaceToolGrid
-                          items={Object.entries(selectedContextType === "series" ? SERIES_STUDIO_TOOL_TILES : TOOL_TILES)
-                            .filter(([toolId]) => toolId !== 'preview' || host.features?.mediaPreview !== false)
-                            // 学习计划按课程排；单个视频和 B站导入里的视频互不相关，不提供。
-                            .filter(([toolId]) => toolId !== 'study-plan' || !isSpecialSeries(activeSeries))
-                            .map(([toolId, meta]) => {
-                              // A host player (Cloud's vault / B站 embed) decides for itself what it can play.
-                              if (toolId === "preview" && typeof host.renderVideoPlayer === "function" && selectedContextType !== "series") {
-                                return { id: toolId, meta, disabled: false, status: null };
-                              }
-                              const toolState = getToolState(tools, toolId);
-                              const requiresSourceMedia =
-                                toolId === "preview" ||
-                                (toolId !== "notes" && toolId !== "ai-chat" && !toolState?.generated);
-                              const blockedByMissingSource =
-                                selectedContextType !== "series" && sourceMissing && requiresSourceMedia;
-                              return {
-                                id: toolId,
-                                meta,
-                                // Series tools have no per-video `tools` snapshot; without this branch every
-                                // tile fell back to describeToolState(null) and showed 读取中 forever.
-                                description: selectedContextType === "series" && toolId === "ai-chat" ? "就整个系列提问" : undefined,
-                                disabled: blockedByMissingSource || (selectedContextType === "series"
-                                  ? (toolId === "series-mindmap" || toolId === "series-study-plan") && !seriesMindmapAvailable
-                                  : toolState?.available === false),
-                                status: blockedByMissingSource
-                                  ? SOURCE_MISSING_STATUS
-                                  : selectedContextType === "series"
-                                    ? resolveSeriesToolStatus({
-                                        toolId,
-                                        processedVideoCount: processedSeriesCount,
-                                        totalVideoCount: seriesVideos.length,
-                                        seriesMindmapAvailable,
-                                      })
-                                    : toolId === "study-plan"
-                                      ? null
-                                      : describeToolState(toolId, toolState),
-                              };
-                            })}
+                          items={buildStudioToolOptions({
+                            selectedContextType,
+                            activeSeries,
+                            selectedVideo,
+                            tools,
+                            seriesMindmapAvailable,
+                            mediaPreviewEnabled: host.features?.mediaPreview !== false,
+                            hasHostVideoPlayer: typeof host.renderVideoPlayer === "function",
+                            isSpecialSeriesFlag: isSpecialSeries(activeSeries),
+                          })}
                           onSelect={onSelectTool}
                         />
                       )}
@@ -485,35 +452,15 @@ export function WorkspaceReadingPane({
  * 之前会被原样渲染成卡片上的状态文字。这里先剥掉首尾装饰性标点，
  * 再截断；只有确实没有内容时才回退到"当前对话"。
  */
-function buildSeriesToolItems({ activeSeries, seriesMindmapAvailable }) {
+function buildSeriesToolItems({ activeSeries }) {
   const videos = activeSeries?.videos ?? [];
   const processedVideoCount = videos.filter((video) => video.processed).length;
 
   return Object.entries(SERIES_TOOL_TILES).map(([toolId, meta]) => ({
     id: toolId,
     meta,
-    status: resolveSeriesToolStatus({ toolId, processedVideoCount, totalVideoCount: videos.length, seriesMindmapAvailable }),
+    status: resolveSeriesToolStatus({ toolId, processedVideoCount, totalVideoCount: videos.length }),
   }));
-}
-
-function resolveSeriesToolStatus({ toolId, processedVideoCount, totalVideoCount, seriesMindmapAvailable }) {
-  if (toolId === "series-overview") {
-    // Only an incomplete series needs a count; a fully processed one is the normal case.
-    return totalVideoCount === 0
-      ? { label: "暂无视频", tone: "pending" }
-      : processedVideoCount > 0 && processedVideoCount < totalVideoCount
-        ? { label: `已生成 ${processedVideoCount} / ${totalVideoCount}`, tone: "pending" }
-        : null;
-  }
-
-  // Before any summary exists these tiles are simply locked; the sidebar says once what to do,
-  // instead of every tile repeating "需先生成 AI 概括". Once unlocked the series page does not know
-  // whether they were generated already, so no chip ("可生成" read as "not generated yet").
-  if (toolId === "series-mindmap" || toolId === "series-study-plan") {
-    return null;
-  }
-
-  return null;
 }
 
 function resolveSeriesOverviewBadge({

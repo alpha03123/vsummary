@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
-import { BrainCircuit, CalendarDays, ChevronRight, FileText, GripVertical, LayoutGrid, ListChecks, MessageSquare, Network, PanelBottom, PanelRight, PlaySquare, Plus, Presentation, StickyNote, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { BrainCircuit, CalendarDays, Check, ChevronDown, ChevronRight, FileText, GripVertical, LayoutGrid, ListChecks, Lock, MessageSquare, Network, PanelBottom, PanelRight, PlaySquare, Plus, Presentation, StickyNote, X } from "lucide-react";
 import { Mosaic, MosaicWindow } from "react-mosaic-component";
 
+import { useOutsidePointerUp } from "../../shared/lib/useOutsidePointerUp";
 import { WorkspaceStateBlock } from "./shared/WorkspaceStateBlock";
 import { getPanelType, getStudioPanelIds } from "./workspaceLayout";
 
@@ -22,8 +24,183 @@ const PANEL_META = {
   "series-study-plan": { label: "课程学习计划", icon: CalendarDays },
 };
 
-export function WorkspaceStudioPanels({ layout, panelTools, focusedPanel, onFocus, onClose, onSplit, onAddPanel, onLayoutChange, renderPanel, renderPanelActions, renderPanelLeadingActions, renderPanelTrailingActions, narrow = false }) {
+function PanelToolSwitcher({
+  panelId,
+  currentType,
+  meta,
+  toolOptions,
+  onFocus,
+  onSelectTool,
+  narrow = false,
+  active = false,
+}) {
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState(null);
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
+  const Icon = meta.icon;
+
+  useLayoutEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    const updatePosition = () => {
+      const bounds = triggerRef.current?.getBoundingClientRect();
+      if (!bounds) {
+        return;
+      }
+      const menuWidth = menuRef.current?.getBoundingClientRect().width || 236;
+      const left = Math.max(12, Math.min(bounds.left, window.innerWidth - menuWidth - 12));
+      setPosition({ left, top: bounds.bottom + 6 });
+    };
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [open]);
+
+  useOutsidePointerUp(open, [triggerRef, menuRef], () => setOpen(false));
+
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open]);
+
+  const handleTriggerClick = () => {
+    if (narrow && !active) {
+      onFocus(panelId);
+      return;
+    }
+    onFocus(panelId);
+    setOpen((current) => !current);
+  };
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={handleTriggerClick}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-pressed={narrow ? active : undefined}
+        title={narrow ? `${meta.label}（再次点击切换工具）` : `切换工具（当前：${meta.label}）`}
+        className={narrow
+          ? `inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors ${active ? "bg-accent/10 text-accent" : "text-subtle hover:bg-soft"}`
+          : `inline-flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition-colors ${open ? "bg-soft text-strong" : "hover:bg-soft"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/35`}
+      >
+        <Icon size={narrow ? 15 : 16} className={narrow ? "shrink-0" : "shrink-0 text-subtle"} aria-hidden="true" />
+        <span className={narrow ? "max-w-[9rem] truncate" : "truncate text-sm font-semibold text-strong"}>{meta.label}</span>
+        {!narrow || active ? (
+          <ChevronDown
+            size={narrow ? 13 : 14}
+            className={`shrink-0 transition-transform duration-150 ${open ? "rotate-180 text-accent" : narrow ? "opacity-75" : "text-faint"}`}
+            aria-hidden="true"
+          />
+        ) : null}
+      </button>
+      {open && typeof document !== "undefined" ? createPortal(
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label="切换面板工具"
+          onPointerDown={(event) => event.stopPropagation()}
+          style={position ? { left: position.left, top: position.top } : { left: -9999, top: -9999 }}
+          className="workspace-elevated-panel fixed z-[75] max-h-[min(24rem,calc(100dvh-5rem))] min-w-[228px] overflow-y-auto rounded-2xl border p-1.5 shadow-xl motion-fade-scale"
+        >
+          {toolOptions.map((option) => {
+            const OptionIcon = option.meta.icon;
+            const isCurrent = option.id === currentType;
+            const disabled = Boolean(option.disabled);
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={isCurrent}
+                disabled={disabled}
+                onClick={() => {
+                  setOpen(false);
+                  if (!isCurrent) {
+                    onSelectTool(panelId, option.id);
+                  }
+                }}
+                className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
+                  isCurrent
+                    ? "bg-accent/10 font-bold text-accent"
+                    : disabled
+                      ? "cursor-not-allowed text-faint opacity-60"
+                      : "font-medium text-body hover:bg-muted hover:text-strong"
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <OptionIcon size={15} className={`shrink-0 ${isCurrent ? "text-accent" : disabled ? "text-faint" : "text-subtle"}`} aria-hidden="true" />
+                  <span className="truncate">{option.meta.label}</span>
+                  {option.meta.badge ? (
+                    <span className="inline-flex shrink-0 items-center rounded-full border border-line bg-soft px-1.5 py-px text-[10px] font-semibold leading-none text-subtle">
+                      {option.meta.badge}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {isCurrent ? (
+                    <Check size={14} className="text-accent" strokeWidth={2.5} aria-hidden="true" />
+                  ) : disabled ? (
+                    <>
+                      {option.status?.label ? <span className="text-[11px] font-normal text-faint">{option.status.label}</span> : null}
+                      <Lock size={12} className="text-faint" aria-hidden="true" />
+                    </>
+                  ) : option.status?.label ? (
+                    <span className="text-[11px] font-normal text-faint">{option.status.label}</span>
+                  ) : null}
+                </span>
+              </button>
+            );
+          })}
+          <div className="my-1 border-t border-line-soft" />
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={currentType === "studio"}
+            onClick={() => {
+              setOpen(false);
+              if (currentType !== "studio") {
+                onSelectTool(panelId, "studio");
+              }
+            }}
+            className={`flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
+              currentType === "studio"
+                ? "bg-accent/10 font-bold text-accent"
+                : "font-medium text-subtle hover:bg-muted hover:text-strong"
+            }`}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <LayoutGrid size={15} className="shrink-0" aria-hidden="true" />
+              <span>全部工具</span>
+            </span>
+            {currentType === "studio" ? <Check size={14} className="text-accent" strokeWidth={2.5} aria-hidden="true" /> : null}
+          </button>
+        </div>,
+        document.body,
+      ) : null}
+    </>
+  );
+}
+
+export function WorkspaceStudioPanels({ layout, panelTools, focusedPanel, onFocus, onClose, onSplit, onAddPanel, onLayoutChange, renderPanel, renderPanelActions, renderPanelLeadingActions, renderPanelTrailingActions, toolOptions = null, onSelectTool = null, narrow = false }) {
   const [mosaicLayout, setMosaicLayout] = useState(layout);
+  const canSwitchTools = Boolean(toolOptions?.length && onSelectTool);
 
   useEffect(() => {
     setMosaicLayout(layout);
@@ -60,6 +237,21 @@ export function WorkspaceStudioPanels({ layout, panelTools, focusedPanel, onFocu
               const panelMeta = PANEL_META[type] ?? PANEL_META.studio;
               const PanelIcon = panelMeta.icon;
               const active = panelId === activePanelId;
+              if (canSwitchTools) {
+                return (
+                  <PanelToolSwitcher
+                    key={panelId}
+                    panelId={panelId}
+                    currentType={type}
+                    meta={panelMeta}
+                    toolOptions={toolOptions}
+                    onFocus={onFocus}
+                    onSelectTool={onSelectTool}
+                    narrow
+                    active={active}
+                  />
+                );
+              }
               return (
                 <button key={panelId} type="button" onClick={() => onFocus(panelId)} aria-pressed={active} title={panelMeta.label}
                   className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition-colors ${active ? "bg-accent/10 text-accent" : "text-subtle hover:bg-soft"}`}>
@@ -119,9 +311,22 @@ export function WorkspaceStudioPanels({ layout, panelTools, focusedPanel, onFocu
                         <ChevronRight size={14} className="-ml-1 shrink-0 text-faint" aria-hidden="true" />
                       </>
                     ) : null}
-                    <button type="button" onClick={() => onFocus(panelId)} className="inline-flex min-w-0 items-center gap-2 text-left">
-                      <Icon size={16} className="shrink-0 text-subtle" /><span className="truncate text-sm font-semibold text-strong">{meta.label}</span>
-                    </button>
+                    {canSwitchTools ? (
+                      <div className="min-w-0" onPointerDown={(event) => event.stopPropagation()}>
+                        <PanelToolSwitcher
+                          panelId={panelId}
+                          currentType={type}
+                          meta={meta}
+                          toolOptions={toolOptions}
+                          onFocus={onFocus}
+                          onSelectTool={onSelectTool}
+                        />
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => onFocus(panelId)} className="inline-flex min-w-0 items-center gap-2 text-left">
+                        <Icon size={16} className="shrink-0 text-subtle" /><span className="truncate text-sm font-semibold text-strong">{meta.label}</span>
+                      </button>
+                    )}
                   </div>
                   <div className="ml-auto flex min-w-0 flex-1 items-center" onPointerDown={(event) => event.stopPropagation()}>
                     <div className="ml-auto flex shrink-0 items-center gap-1">

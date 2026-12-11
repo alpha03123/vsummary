@@ -19,10 +19,17 @@ import { matchesNarrowViewport, useNarrowViewport } from "../../shared/lib/useNa
 import { WorkspaceStateBlock } from "./shared/WorkspaceStateBlock";
 import { WorkspaceBackButton } from "./shared/WorkspaceBackButton";
 import { WorkspaceExportMenu } from "./shared/WorkspaceToolHeader";
-import { DEFAULT_SUBTITLE_STYLE, WorkspaceNativeSubtitleSettings } from "./WorkspaceNativeSubtitleSettings";
+import {
+  WorkspaceNativeSubtitleSettings,
+  loadSubtitleEnabledPreference,
+  loadSubtitleStylePreference,
+  persistSubtitleEnabledPreference,
+  persistSubtitleStylePreference,
+} from "./WorkspaceNativeSubtitleSettings";
 import { clampChatDrawerWidth, clampSidebarWidth, createPanelId, getPanelType, getStudioPanelIds, isPanelAllowedForScope, loadWorkspaceLayout, persistWorkspaceLayout, removeStudioPanel, splitStudioPanel, STUDIO_PANEL_TYPES } from "./workspaceLayout";
 import { buildWorkspaceToolExportActions } from "./workspaceToolExports";
-import { isPlaygroundSeries } from "../model/workspaceControllerConstants";
+import { buildStudioToolOptions } from "./workspaceToolMeta";
+import { isPlaygroundSeries, isSpecialSeries } from "../model/workspaceControllerConstants";
 
 const WorkspaceLibraryHomePane = lazy(() =>
   import("./WorkspaceLibraryHomePane").then((module) => ({
@@ -114,8 +121,24 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
   const [renamePending, setRenamePending] = useState(false);
   const [playbackTime, setPlaybackTime] = useState(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
-  const [previewSubtitlesEnabled, setPreviewSubtitlesEnabled] = useState(false);
-  const [previewSubtitleStyle, setPreviewSubtitleStyle] = useState(DEFAULT_SUBTITLE_STYLE);
+  const [previewSubtitlesEnabled, setPreviewSubtitlesEnabledState] = useState(() =>
+    loadSubtitleEnabledPreference(state.preferenceStorage, true),
+  );
+  const [previewSubtitleStyle, setPreviewSubtitleStyleState] = useState(() =>
+    loadSubtitleStylePreference(state.preferenceStorage),
+  );
+  const setPreviewSubtitlesEnabled = (next) => {
+    const resolved = Boolean(next);
+    setPreviewSubtitlesEnabledState(resolved);
+    persistSubtitleEnabledPreference(resolved, state.preferenceStorage);
+  };
+  const setPreviewSubtitleStyle = (next) => {
+    setPreviewSubtitleStyleState((current) => {
+      const resolved = typeof next === "function" ? next(current) : next;
+      persistSubtitleStylePreference(resolved, state.preferenceStorage);
+      return resolved;
+    });
+  };
   const [followOverviewPlayback, setFollowOverviewPlayback] = useState(false);
   const [chatDraft, setChatDraft] = useState("");
   const [resumePosition, setResumePosition] = useState({ videoKey: null, seconds: null });
@@ -198,10 +221,6 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
       actions.focusOverviewAtTime(playerSeekRequest.seconds);
     }
   }, [playerSeekRequest, studioScope]);
-
-  useEffect(() => {
-    setPreviewSubtitlesEnabled(Boolean(tools?.preview?.subtitleUrl));
-  }, [selectedVideoKey, tools?.preview?.subtitleUrl]);
 
   function beginResize(startEvent) {
     startEvent.preventDefault();
@@ -565,6 +584,7 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
           {(
             <WorkspaceLibraryPanel
               activeSeries={activeSeries}
+              preferenceStorage={state.preferenceStorage}
               indexSnapshot={state.knowledgeMemorySnapshot}
               selectedContextType={selectedContextType}
               selectedVideo={selectedVideo}
@@ -586,6 +606,7 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
               summaryStyleInFooter={host.features?.summaryStyleAtConfirmation !== true}
               onRelinkVideo={actions.relinkVideo}
               onGenerateSeries={actions.generateSeries}
+              onGenerateSelectedVideos={(videoIds) => actions.generateSeries?.({ videoIds })}
               onCancelGeneration={host.features?.generationCancellation === false ? null : actions.cancelGeneration}
               onDownloadVideo={actions.downloadVideo}
               onAddPlaygroundVideo={() => setImportModalState({ mode: "playground" })}
@@ -761,6 +782,17 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
               onSplit={(panelId, direction) => openStudioPanel("studio", direction, panelId)}
               onAddPanel={() => openStudioPanel("studio", "row", null)}
               onLayoutChange={(studioLayout) => setLayout((current) => ({ ...current, studioLayout }))}
+              toolOptions={buildStudioToolOptions({
+                selectedContextType,
+                activeSeries,
+                selectedVideo,
+                tools,
+                seriesMindmapAvailable,
+                mediaPreviewEnabled,
+                hasHostVideoPlayer: typeof host.renderVideoPlayer === "function",
+                isSpecialSeriesFlag: isSpecialSeries(activeSeries),
+              })}
+              onSelectTool={setPanelTool}
               renderPanel={renderStudioPanel}
               renderPanelActions={renderPanelActions}
               renderPanelLeadingActions={renderPanelLeadingActions}

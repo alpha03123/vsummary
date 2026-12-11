@@ -4,12 +4,98 @@ import { Palette, RotateCcw, Settings2, Type } from "lucide-react";
 
 import { WorkspaceToggleSwitch } from "./shared/WorkspaceSettingsControls";
 
+export const SUBTITLES_ENABLED_STORAGE_KEY = "video-include.subtitles-enabled";
+export const SUBTITLE_STYLE_STORAGE_KEY = "video-include.subtitle-style";
+
 export const DEFAULT_SUBTITLE_STYLE = {
   color: "#ffffff",
   backgroundColor: "#111827",
   fontScale: 4.2,
   position: 82,
 };
+
+function resolvePreferenceStorage(storage) {
+  if (storage && typeof storage.getItem === "function" && typeof storage.setItem === "function") {
+    return storage;
+  }
+  if (typeof window !== "undefined" && window.localStorage) {
+    return window.localStorage;
+  }
+  return null;
+}
+
+export function loadSubtitleEnabledPreference(storage, fallback = true) {
+  const store = resolvePreferenceStorage(storage);
+  if (!store) {
+    return fallback;
+  }
+  try {
+    const raw = store.getItem(SUBTITLES_ENABLED_STORAGE_KEY);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+  } catch {
+    // Ignore storage read failures (private mode, restricted storage).
+  }
+  return fallback;
+}
+
+export function persistSubtitleEnabledPreference(enabled, storage) {
+  const store = resolvePreferenceStorage(storage);
+  if (!store) {
+    return;
+  }
+  try {
+    store.setItem(SUBTITLES_ENABLED_STORAGE_KEY, String(Boolean(enabled)));
+  } catch {
+    // Ignore storage write failures.
+  }
+}
+
+export function loadSubtitleStylePreference(storage) {
+  const store = resolvePreferenceStorage(storage);
+  if (!store) {
+    return DEFAULT_SUBTITLE_STYLE;
+  }
+  try {
+    const raw = store.getItem(SUBTITLE_STYLE_STORAGE_KEY);
+    if (!raw) {
+      return DEFAULT_SUBTITLE_STYLE;
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return DEFAULT_SUBTITLE_STYLE;
+    }
+    return {
+      color: typeof parsed.color === "string" ? parsed.color : DEFAULT_SUBTITLE_STYLE.color,
+      backgroundColor: typeof parsed.backgroundColor === "string" ? parsed.backgroundColor : DEFAULT_SUBTITLE_STYLE.backgroundColor,
+      fontScale: typeof parsed.fontScale === "number" && Number.isFinite(parsed.fontScale)
+        ? Math.min(8, Math.max(1, parsed.fontScale))
+        : DEFAULT_SUBTITLE_STYLE.fontScale,
+      position: typeof parsed.position === "number" && Number.isFinite(parsed.position)
+        ? Math.min(92, Math.max(8, parsed.position))
+        : DEFAULT_SUBTITLE_STYLE.position,
+    };
+  } catch {
+    return DEFAULT_SUBTITLE_STYLE;
+  }
+}
+
+export function persistSubtitleStylePreference(style, storage) {
+  const store = resolvePreferenceStorage(storage);
+  if (!store || !style || typeof style !== "object") {
+    return;
+  }
+  try {
+    store.setItem(SUBTITLE_STYLE_STORAGE_KEY, JSON.stringify({
+      color: style.color,
+      backgroundColor: style.backgroundColor,
+      fontScale: style.fontScale,
+      position: style.position,
+    }));
+  } catch {
+    // Ignore storage write failures.
+  }
+}
 
 export function WorkspaceNativeSubtitleSettings({
   subtitlesEnabled,

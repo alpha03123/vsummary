@@ -1066,10 +1066,14 @@ def generate_series_summaries(
         series = next((item for item in container.list_video_library.run().series if item.id == series_id), None)
         if series is None:
             raise LookupError(f"series not found '{series_id}'")
+        requested_video_ids = None if request is None or request.video_ids is None else list(dict.fromkeys(request.video_ids))
         pending = [
             video for video in series.videos
             if (not video.has_transcript if processing_mode == "transcript" else not video.processed)
         ]
+        if requested_video_ids is not None:
+            requested_set = set(requested_video_ids)
+            pending = [video for video in pending if video.id in requested_set]
         for video in pending:
             if not (video.is_linked or video.status == "linked") and container.get_video_source.run(series_id, video.id) is None:
                 raise HTTPException(status_code=409, detail=f"视频「{video.title}」的原媒体不可用，请重新上传后再处理。")
@@ -1082,17 +1086,20 @@ def generate_series_summaries(
                 for operation in ("generate_summary", "generate_transcript", "process_agent_video")
             ):
                 raise ControlPlaneConflictError(f"video '{video.id}' already has an active generation task")
+        request_payload: dict[str, object] = {
+            "series_id": series_id,
+            "processing_mode": processing_mode,
+            "transcript_enhancement_enabled": None if request is None else request.transcript_enhancement_enabled,
+            "run_id": None if request is None else request.run_id,
+        }
+        if requested_video_ids is not None:
+            request_payload["video_ids"] = requested_video_ids
         submitted = job_repository.submit(
             workspace_id=container.workspace_id,
             resource_type="series",
             resource_id=series_id,
             operation="generate_series_batch",
-            request_payload={
-                "series_id": series_id,
-                "processing_mode": processing_mode,
-                "transcript_enhancement_enabled": None if request is None else request.transcript_enhancement_enabled,
-                "run_id": None if request is None else request.run_id,
-            },
+            request_payload=request_payload,
             active_key=f"series:{series_id}:generate_series_batch",
             idempotency_scope_id=None,
             idempotency_key=None,
