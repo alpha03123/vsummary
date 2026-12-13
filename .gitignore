@@ -48,6 +48,7 @@ docs/superpowers/
 /scripts/*
 !/scripts/build_release.ps1
 !/scripts/bili_downloader.py
+!/scripts/dev_start.py
 !/scripts/analysis/
 /scripts/analysis/*
 !/scripts/analysis/run_speed_profile.py

@@ -1,6 +1,11 @@
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
-from backend.video_summary.infrastructure.runtime_capabilities import detect_runtime_capabilities
+from backend.video_summary.infrastructure.runtime_capabilities import (
+    _has_amd_display_adapter,
+    _is_nvidia_cuda_available,
+    detect_runtime_capabilities,
+)
 
 
 def test_nvidia_hardware_does_not_imply_onnx_cuda_support():
@@ -11,3 +16,14 @@ def test_nvidia_hardware_does_not_imply_onnx_cuda_support():
     assert capabilities.nvidia_cuda_available
     assert not capabilities.gpu_embedding_available
     assert capabilities.unavailable_reason
+
+
+def test_nvidia_and_amd_probes_handle_none_stdout_and_use_replace_errors():
+    none_result = CompletedProcess(args=["nvidia-smi"], returncode=0, stdout=None, stderr="")
+    with patch("backend.video_summary.infrastructure.runtime_capabilities.subprocess.run", return_value=none_result) as mock_run:
+        assert _is_nvidia_cuda_available() is False
+        assert mock_run.call_args.kwargs.get("errors") == "replace"
+
+    with patch("backend.video_summary.infrastructure.runtime_capabilities.subprocess.run", return_value=none_result) as mock_run:
+        assert _has_amd_display_adapter() is False
+        assert mock_run.call_args.kwargs.get("errors") == "replace"
