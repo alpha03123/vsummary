@@ -50,9 +50,11 @@ class WhisperCppTranscriber:
         command.extend(["-l", self._language])
         if on_progress is not None:
             on_progress(0.0)
-        completed = subprocess.run(command, capture_output=True, text=True, check=False)
+        completed = subprocess.run(
+            command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
+        )
         if completed.returncode != 0:
-            detail = completed.stderr.strip() or completed.stdout.strip() or f"exit code {completed.returncode}"
+            detail = (completed.stderr or "").strip() or (completed.stdout or "").strip() or f"exit code {completed.returncode}"
             raise RuntimeError(f"whisper.cpp 转写失败：{detail}")
         if not output_json.is_file():
             raise RuntimeError(f"whisper.cpp 未生成 JSON 转写结果：{output_json}")

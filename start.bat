@@ -88,17 +88,17 @@ if not defined MYSQL_RUNTIME (
     exit /b 1
 )
 if not exist "%MYSQL_RUNTIME%\bin\mysqld.exe" if defined VSUMMARY_MYSQL_HOME (
-    echo [error] VSUMMARY_MYSQL_HOME does not contain bin\mysqld.exe: %MYSQL_RUNTIME%
+    echo [error] VSUMMARY_MYSQL_HOME does not contain bin\mysqld.exe: "%MYSQL_RUNTIME%"
     pause
     exit /b 1
 )
 if not exist "%MYSQL_RUNTIME%\bin\mysqld.exe" (
-    echo [error] discovered MySQL runtime is incomplete: %MYSQL_RUNTIME%
+    echo [error] discovered MySQL runtime is incomplete: "%MYSQL_RUNTIME%"
     pause
     exit /b 1
 )
 if not exist "%MYSQL_RUNTIME%\share" (
-    echo [error] MySQL runtime is missing its share directory: %MYSQL_RUNTIME%
+    echo [error] MySQL runtime is missing its share directory: "%MYSQL_RUNTIME%"
     pause
     exit /b 1
 )
@@ -110,9 +110,10 @@ if errorlevel 1 (
     exit /b 1
 )
 
-start "vsummary-backend" cmd /k pushd "%ROOT%\src" ^&^& set "PATH=%ENV_PATH%;%ENV_PATH%\Library\bin;%ENV_PATH%\Scripts;%PATH%" ^&^& "%PYTHON%" -m backend.api.http.server --host 127.0.0.1 --port 8001 --managed-mysql-home "%MYSQL_RUNTIME%" --managed-data-root "%VSUMMARY_DATA%"
+rem PowerShell builds the backend PATH: cmd cannot expand or set a value over 8191 characters (#84).
+start "vsummary-backend" "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NoExit -Command "$env:Path = $env:ENV_PATH + ';' + $env:ENV_PATH + '\Library\bin;' + $env:ENV_PATH + '\Scripts;' + $env:Path; Set-Location -LiteralPath ($env:ROOT + '\src'); & $env:PYTHON -m backend.api.http.server --host 127.0.0.1 --port 8001 --managed-mysql-home $env:MYSQL_RUNTIME --managed-data-root $env:VSUMMARY_DATA"
 start "vsummary-frontend" cmd /k pushd "%FRONTEND%" ^&^& npm run dev
 
-echo MySQL runtime: %MYSQL_RUNTIME% ^(%MYSQL_RUNTIME_SOURCE%^)
+echo MySQL runtime: "%MYSQL_RUNTIME%" ^("%MYSQL_RUNTIME_SOURCE%"^)
 echo Backend:  http://127.0.0.1:8001
 echo Frontend: http://127.0.0.1:4173
