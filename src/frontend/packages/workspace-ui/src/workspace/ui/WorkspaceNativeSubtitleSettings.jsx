@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Palette, RotateCcw, Settings2, Type } from "lucide-react";
 
 import { WorkspaceToggleSwitch } from "./shared/WorkspaceSettingsControls";
@@ -49,6 +49,23 @@ export function persistSubtitleEnabledPreference(enabled, storage) {
   } catch {
     // Ignore storage write failures.
   }
+}
+
+const subtitleEnabledListeners = new Set();
+
+/** One subtitle on/off switch shared by every player on the page, persisted across visits. */
+export function useSubtitleEnabledPreference(storage, fallback = true) {
+  const [enabled, setEnabledState] = useState(() => loadSubtitleEnabledPreference(storage, fallback));
+  useEffect(() => {
+    subtitleEnabledListeners.add(setEnabledState);
+    return () => subtitleEnabledListeners.delete(setEnabledState);
+  }, []);
+  const setEnabled = useCallback((next) => {
+    const resolved = Boolean(next);
+    persistSubtitleEnabledPreference(resolved, storage);
+    subtitleEnabledListeners.forEach((listener) => listener(resolved));
+  }, [storage]);
+  return [enabled, setEnabled];
 }
 
 export function loadSubtitleStylePreference(storage) {

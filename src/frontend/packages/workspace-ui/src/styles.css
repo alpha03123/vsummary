@@ -745,6 +745,13 @@
   aspect-ratio: 16 / 9;
 }
 
+/* Keep the native CC menu in sync while the workspace overlay paints the cues. */
+.workspace-video-overlay-captions::cue {
+  color: transparent !important;
+  background: transparent !important;
+  text-shadow: none !important;
+}
+
 .workspace-mosaic-action {
   display: inline-flex;
   width: 28px;

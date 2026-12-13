@@ -7,6 +7,8 @@ import { WorkspaceToolbar } from "./WorkspaceToolbar";
 import { WorkspaceScopeBar } from "./WorkspaceScopeBar";
 import { WorkspaceFinishedToast } from "./WorkspaceFinishedToast";
 import { WorkspaceVideoPlayer } from "./WorkspaceVideoPlayer";
+import { useVideoProgress } from "./workspacePlaybackPreferences";
+import { buildVideoKey } from "../model/workspaceControllerUtils";
 import { WorkspaceChatPanel, WorkspaceChatSessionManager } from "./WorkspaceChatPanel";
 import { WorkspaceStudioPanels } from "./WorkspaceStudioPanels";
 import { ChatDrawer } from "./ChatDrawer";
@@ -21,9 +23,8 @@ import { WorkspaceBackButton } from "./shared/WorkspaceBackButton";
 import { WorkspaceExportMenu } from "./shared/WorkspaceToolHeader";
 import {
   WorkspaceNativeSubtitleSettings,
-  loadSubtitleEnabledPreference,
   loadSubtitleStylePreference,
-  persistSubtitleEnabledPreference,
+  useSubtitleEnabledPreference,
   persistSubtitleStylePreference,
 } from "./WorkspaceNativeSubtitleSettings";
 import { clampChatDrawerWidth, clampSidebarWidth, createPanelId, getPanelType, getStudioPanelIds, isPanelAllowedForScope, loadWorkspaceLayout, persistWorkspaceLayout, removeStudioPanel, splitStudioPanel, STUDIO_PANEL_TYPES } from "./workspaceLayout";
@@ -121,17 +122,10 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
   const [renamePending, setRenamePending] = useState(false);
   const [playbackTime, setPlaybackTime] = useState(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
-  const [previewSubtitlesEnabled, setPreviewSubtitlesEnabledState] = useState(() =>
-    loadSubtitleEnabledPreference(state.preferenceStorage, true),
-  );
+  const [previewSubtitlesEnabled, setPreviewSubtitlesEnabled] = useSubtitleEnabledPreference(state.preferenceStorage);
   const [previewSubtitleStyle, setPreviewSubtitleStyleState] = useState(() =>
     loadSubtitleStylePreference(state.preferenceStorage),
   );
-  const setPreviewSubtitlesEnabled = (next) => {
-    const resolved = Boolean(next);
-    setPreviewSubtitlesEnabledState(resolved);
-    persistSubtitleEnabledPreference(resolved, state.preferenceStorage);
-  };
   const setPreviewSubtitleStyle = (next) => {
     setPreviewSubtitleStyleState((current) => {
       const resolved = typeof next === "function" ? next(current) : next;
@@ -141,8 +135,6 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
   };
   const [followOverviewPlayback, setFollowOverviewPlayback] = useState(false);
   const [chatDraft, setChatDraft] = useState("");
-  const [resumePosition, setResumePosition] = useState({ videoKey: null, seconds: null });
-  const playbackPositionsRef = useRef(new Map());
   const containerRef = useRef(null);
   const settingsModalRef = useRef(null);
   const usageModalRef = useRef(null);
@@ -190,18 +182,17 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
     persistWorkspaceLayout(layoutsByScope.series, "series", state.preferenceStorage);
   }, [layoutsByScope]);
 
-  const selectedVideoKey = activeSeries && selectedVideo
-    ? `${activeSeries.id}/${selectedVideo.id}`
-    : null;
+  const selectedVideoKey = buildVideoKey(activeSeries?.id, selectedVideo?.id);
+  const { resumeSeconds, saveProgress, clearProgress } = useVideoProgress(selectedVideoKey, state.preferenceStorage);
+  const handlePlaybackTime = (seconds) => {
+    setPlaybackTime(seconds);
+    saveProgress(seconds);
+  };
 
   useEffect(() => {
     setPlaybackTime(null);
     setPreviewPlaying(false);
     setFollowOverviewPlayback(false);
-    setResumePosition({
-      videoKey: selectedVideoKey,
-      seconds: selectedVideoKey ? playbackPositionsRef.current.get(selectedVideoKey) ?? null : null,
-    });
   }, [selectedVideoKey]);
 
   // A seek that asks to be seen (a study-plan segment) opens the player when no preview panel is
@@ -370,18 +361,10 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
               selectedVideo,
               subtitleSource: tools?.preview?.subtitleUrl ?? null,
               playerSeekRequest,
-              resumeSeconds: resumePosition.videoKey === selectedVideoKey ? resumePosition.seconds : null,
-              onTimeUpdate: (seconds) => {
-                setPlaybackTime(seconds);
-                if (selectedVideoKey && Number.isFinite(seconds) && seconds > 0) {
-                  playbackPositionsRef.current.set(selectedVideoKey, seconds);
-                }
-              },
-              onPlaybackEnded: () => {
-                if (selectedVideoKey) {
-                  playbackPositionsRef.current.delete(selectedVideoKey);
-                }
-              },
+              resumeSeconds,
+              onTimeUpdate: handlePlaybackTime,
+              onPlaybackEnded: clearProgress,
+              preferenceStorage: state.preferenceStorage,
               subtitlesEnabled: previewSubtitlesEnabled,
               onSubtitlesEnabledChange: setPreviewSubtitlesEnabled,
               subtitleStyle: previewSubtitleStyle,
@@ -401,18 +384,10 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
             subtitleSource={tools?.preview?.subtitleUrl ?? null}
             playerSeekRequest={playerSeekRequest}
             videoSourceType={selectedVideo?.sourceType}
-            resumeSeconds={resumePosition.videoKey === selectedVideoKey ? resumePosition.seconds : null}
-            onTimeUpdate={(seconds) => {
-              setPlaybackTime(seconds);
-              if (selectedVideoKey && Number.isFinite(seconds) && seconds > 0) {
-                playbackPositionsRef.current.set(selectedVideoKey, seconds);
-              }
-            }}
-            onPlaybackEnded={() => {
-              if (selectedVideoKey) {
-                playbackPositionsRef.current.delete(selectedVideoKey);
-              }
-            }}
+            resumeSeconds={resumeSeconds}
+            onTimeUpdate={handlePlaybackTime}
+            onPlaybackEnded={clearProgress}
+            preferenceStorage={state.preferenceStorage}
             subtitlesEnabled={previewSubtitlesEnabled}
             onSubtitlesEnabledChange={setPreviewSubtitlesEnabled}
             subtitleStyle={previewSubtitleStyle}

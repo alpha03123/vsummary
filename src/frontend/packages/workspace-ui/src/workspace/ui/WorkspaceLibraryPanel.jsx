@@ -46,13 +46,62 @@ import {
   createSeriesFolder,
   dissolveSeriesFolder,
   loadSeriesFolders,
+  loadVideoSort,
   persistSeriesFolders,
+  persistVideoSort,
   pruneSeriesFoldersVideos,
   renameSeriesFolder,
   toggleSeriesFolderCollapsed,
 } from "./seriesFolderGroups";
+import { WorkspaceProviderSelect } from "./shared/WorkspaceSettingsControls";
 
 const slideTransition = { type: "spring", stiffness: 350, damping: 25, mass: 0.8 };
+const videoTitleOrder = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+const VIDEO_SORT_OPTIONS = [
+  { id: "episode", label: "按集数" },
+  { id: "title", label: "按标题" },
+  { id: "recent", label: "最近更新" },
+];
+
+// "第38集" → [38], "EP2" → [2], "4.10 连接查询" → [4, 10].
+function episodeKey(title) {
+  const text = String(title ?? "").normalize("NFKC");
+  const match = text.match(/第\s*(\d+)\s*[集话期讲课章节回]/)
+    ?? text.match(/(?:^|[^a-z])(?:ep|p)\.?\s*(\d+)/i)
+    ?? text.match(/^\s*(\d+(?:[.\-_]\d+)*)/);
+  return match ? match[1].split(/[.\-_]/).map(Number) : null;
+}
+
+function compareEpisodeKeys(left, right) {
+  if (!left || !right) return (left ? 0 : 1) - (right ? 0 : 1);
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const difference = (left[index] ?? -1) - (right[index] ?? -1);
+    if (difference) return difference;
+  }
+  return 0;
+}
+
+// "按集数" follows the source's part order when every video carries one, otherwise the episode
+// number in the titles. Mixed lists (B站导入, unrelated uploads) keep the order they came in.
+function sortVideos(videos, mode) {
+  const sorted = [...videos];
+  if (mode === "title") {
+    return sorted.sort((left, right) => videoTitleOrder.compare(left.title ?? "", right.title ?? ""));
+  }
+  if (mode === "recent") {
+    return sorted.sort((left, right) => (Date.parse(right.updatedAt) || 0) - (Date.parse(left.updatedAt) || 0));
+  }
+  const sourceId = videos[0]?.sourceId;
+  if (sourceId && videos.every((video) => video.sourceId === sourceId && video.itemIndex > 0)) {
+    return sorted.sort((left, right) => left.itemIndex - right.itemIndex);
+  }
+  const keys = new Map(videos.map((video) => [video.id, episodeKey(video.title)]));
+  const numberedCount = [...keys.values()].filter(Boolean).length;
+  if (numberedCount < 2 || numberedCount * 2 < videos.length) {
+    return sorted;
+  }
+  return sorted.sort((left, right) => compareEpisodeKeys(keys.get(left.id), keys.get(right.id)));
+}
 
 
 function AiSummaryTemplateMenu({ value, onChange, disabled = false }) {
@@ -803,6 +852,11 @@ export function WorkspaceLibraryPanel({
   const seriesKindLabel = isPlayground ? "单个视频" : isBilibiliInbox ? "B站导入" : isLinkedSeries ? "链接系列" : host.features?.sourcePaths === false ? "上传的视频" : "本地文件夹";
   const [filterText, setFilterText] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [videoSort, setVideoSortState] = useState(() => loadVideoSort(activeSeries?.id, preferenceStorage));
+  const setVideoSort = (mode) => {
+    setVideoSortState(mode);
+    persistVideoSort(activeSeries?.id, mode, preferenceStorage);
+  };
   const [selectedVideoIds, setSelectedVideoIds] = useState([]);
   const [overflowOpen, setOverflowOpen] = useState(false);
   const [seriesExportOpen, setSeriesExportOpen] = useState(false);
@@ -829,6 +883,7 @@ export function WorkspaceLibraryPanel({
 
   useEffect(() => {
     setFolderState(loadSeriesFolders(activeSeries?.id, preferenceStorage));
+    setVideoSortState(loadVideoSort(activeSeries?.id, preferenceStorage));
     setCreatingFolderOpen(false);
     setNewFolderName("");
     setEditingFolderId(null);
@@ -856,8 +911,9 @@ export function WorkspaceLibraryPanel({
   const isVideoCompleteForMode = (video) => processingMode === "transcript" ? video.hasTranscript : video.processed;
   const generatedCount = useMemo(() => videos.filter(isVideoCompleteForMode).length, [processingMode, videos]);
   const pendingCount = useMemo(() => videos.filter((video) => !isVideoCompleteForMode(video)).length, [processingMode, videos]);
+  const sortedVideos = useMemo(() => sortVideos(videos, videoSort), [videos, videoSort]);
   const filteredVideos = useMemo(() => {
-    return videos.filter((video) => {
+    return sortedVideos.filter((video) => {
       if (statusFilter === "generated" && !isVideoCompleteForMode(video)) {
         return false;
       }
@@ -872,7 +928,7 @@ export function WorkspaceLibraryPanel({
         .map((value) => value.toLowerCase());
       return haystacks.some((value) => value.includes(normalizedFilter));
     });
-  }, [normalizedFilter, processingMode, statusFilter, videos]);
+  }, [normalizedFilter, processingMode, statusFilter, sortedVideos]);
 
   const folderGroups = useMemo(() => {
     if (isPlayground || folderState.folders.length === 0) {
@@ -1311,7 +1367,7 @@ export function WorkspaceLibraryPanel({
                   type="button"
                   onClick={() => setStatusFilter(value)}
                   aria-pressed={statusFilter === value}
-                  className={`relative flex-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-all duration-200 ${statusFilter === value
+                  className={`relative flex-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-semibold transition-all duration-200 ${statusFilter === value
                       ? "bg-surface text-strong shadow-sm"
                       : "text-faint hover:text-body"
                     }`}
@@ -1366,7 +1422,22 @@ export function WorkspaceLibraryPanel({
           {/* Names the second level, so the list does not read as a caption of the series row. No
               "click to switch" hint: small instruction text gets skipped; the rows themselves must look clickable. */}
           {showSeriesScope && (filteredVideos.length > 0 || folderGroups.length > 0) ? (
-            <p className="mb-1 px-2.5 text-xs font-semibold text-faint">单个视频</p>
+            <div className="mb-1 flex items-center justify-between gap-2 pl-2.5">
+              <p className="text-xs font-semibold text-faint">单个视频</p>
+              {videos.length > 1 ? (
+                <WorkspaceProviderSelect
+                  value={videoSort}
+                  options={VIDEO_SORT_OPTIONS}
+                  onChange={setVideoSort}
+                  ariaLabel="视频列表排序"
+                  hideGroupLabels
+                  align="end"
+                  triggerVariant="bare"
+                  menuClassName="min-w-[8.5rem]"
+                  className="shrink-0 [&>button]:gap-1 [&>button]:rounded-lg [&>button]:px-2 [&>button]:py-1 [&>button]:text-xs [&>button]:text-faint [&>button:hover]:text-body [&_svg]:h-3.5 [&_svg]:w-3.5"
+                />
+              ) : null}
+            </div>
           ) : null}
 
           {folderGroups.map(({ folder, videos: folderVideos }) => {

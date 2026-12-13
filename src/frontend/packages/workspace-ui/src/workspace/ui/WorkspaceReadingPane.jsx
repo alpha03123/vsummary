@@ -100,6 +100,7 @@ export function WorkspaceReadingPane({
   selectedContextType,
   selectedNode,
   previewUrl,
+  preferenceStorage,
   playerSeekRequest,
   citationFocus,
   toolId,
@@ -436,7 +437,14 @@ export function WorkspaceReadingPane({
                     />
                   ) : null}
                   {toolId === "preview" ? (
-                    <WorkspacePreviewView previewSource={previewSource} previewSubtitleSource={previewSubtitleSource} previewSeekRequest={playerSeekRequest} />
+                    <WorkspacePreviewView
+                      previewSource={previewSource}
+                      previewSubtitleSource={previewSubtitleSource}
+                      previewSeekRequest={playerSeekRequest}
+                      seriesId={activeSeries?.id}
+                      videoId={selectedVideo?.id}
+                      preferenceStorage={preferenceStorage}
+                    />
                   ) : null}
               </Suspense>
             </div>

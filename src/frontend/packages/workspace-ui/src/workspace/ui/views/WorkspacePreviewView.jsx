@@ -1,55 +1,60 @@
 import { useEffect, useRef, useState } from "react";
 import {
   WorkspaceNativeSubtitleSettings,
-  loadSubtitleEnabledPreference,
   loadSubtitleStylePreference,
-  persistSubtitleEnabledPreference,
+  useSubtitleEnabledPreference,
   persistSubtitleStylePreference,
 } from "../WorkspaceNativeSubtitleSettings";
 import { WorkspaceSubtitleDisplay } from "../WorkspaceSubtitleDisplay";
 import { useNativeFullscreenSubtitles } from "../useNativeFullscreenSubtitles";
+import { useVideoProgress, useVideoVolume } from "../workspacePlaybackPreferences";
+import { buildVideoKey } from "../../model/workspaceControllerUtils";
 
-export function WorkspacePreviewView({ previewSource, previewSubtitleSource = null, previewSeekRequest }) {
+export function WorkspacePreviewView({
+  previewSource,
+  previewSubtitleSource = null,
+  previewSeekRequest,
+  seriesId,
+  videoId,
+  preferenceStorage = window.localStorage,
+}) {
   const previewVideoRef = useRef(null);
   const subtitleTrackRef = useRef(null);
-  const [subtitlesEnabled, setSubtitlesEnabledState] = useState(() => loadSubtitleEnabledPreference());
-  const [subtitleStyle, setSubtitleStyleState] = useState(() => loadSubtitleStylePreference());
-  const setSubtitlesEnabled = (next) => {
-    const resolved = Boolean(next);
-    setSubtitlesEnabledState(resolved);
-    persistSubtitleEnabledPreference(resolved);
-  };
+  const [subtitlesEnabled, setSubtitlesEnabled] = useSubtitleEnabledPreference(preferenceStorage);
+  const [subtitleStyle, setSubtitleStyleState] = useState(() => loadSubtitleStylePreference(preferenceStorage));
   const setSubtitleStyle = (next) => {
     setSubtitleStyleState((current) => {
       const resolved = typeof next === "function" ? next(current) : next;
-      persistSubtitleStylePreference(resolved);
+      persistSubtitleStylePreference(resolved, preferenceStorage);
       return resolved;
     });
   };
   const updateSubtitleStyle = (next) => setSubtitleStyle((current) => ({ ...current, ...next }));
+  const { resumeSeconds, saveProgress, clearProgress } = useVideoProgress(buildVideoKey(seriesId, videoId), preferenceStorage);
+  useVideoVolume(previewVideoRef, previewSource, preferenceStorage);
   const nativeFullscreen = useNativeFullscreenSubtitles({
     videoRef: previewVideoRef,
     subtitleTrackRef,
+    videoSource: previewSource,
     subtitleSource: previewSubtitleSource,
     subtitlesEnabled,
     onSubtitlesEnabledChange: setSubtitlesEnabled,
   });
+  const showSubtitleOverlay = Boolean(previewSubtitleSource) && subtitlesEnabled && !nativeFullscreen;
+  const seekSeconds = previewSeekRequest ? previewSeekRequest.seconds : resumeSeconds;
 
   useEffect(() => {
-    if (!previewSeekRequest || !previewVideoRef.current) {
+    if (!Number.isFinite(seekSeconds) || !previewVideoRef.current) {
       return;
     }
 
     const video = previewVideoRef.current;
     const seekTo = () => {
-      if (!Number.isFinite(previewSeekRequest.seconds)) {
-        return;
-      }
       const duration = Number.isFinite(video.duration) ? video.duration : null;
       const nextSeconds =
         duration == null
-          ? Math.max(0, previewSeekRequest.seconds)
-          : Math.min(Math.max(0, previewSeekRequest.seconds), duration);
+          ? Math.max(0, seekSeconds)
+          : Math.min(Math.max(0, seekSeconds), previewSeekRequest ? duration : Math.max(0, duration - 0.1));
       video.currentTime = nextSeconds;
     };
 
@@ -62,7 +67,7 @@ export function WorkspacePreviewView({ previewSource, previewSubtitleSource = nu
     return () => {
       video.removeEventListener("loadedmetadata", seekTo);
     };
-  }, [previewSeekRequest, previewSource]);
+  }, [previewSeekRequest, previewSource, seekSeconds]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -80,11 +85,15 @@ export function WorkspacePreviewView({ previewSource, previewSubtitleSource = nu
         <video
           key={previewSource}
           ref={previewVideoRef}
-          className="h-full w-full max-h-[72dvh] bg-black"
+          className={`h-full w-full max-h-[72dvh] bg-black${showSubtitleOverlay ? " workspace-video-overlay-captions" : ""}`}
           controls
           controlsList="nodownload noplaybackrate noremoteplayback"
           disablePictureInPicture
           preload="metadata"
+          onTimeUpdate={(event) => {
+            if (!event.currentTarget.ended) saveProgress(event.currentTarget.currentTime);
+          }}
+          onEnded={clearProgress}
         >
           <source src={previewSource} />
           {previewSubtitleSource ? (
@@ -97,8 +106,9 @@ export function WorkspacePreviewView({ previewSource, previewSubtitleSource = nu
             />
           ) : null}
         </video>
-        {!nativeFullscreen ? (
+        {showSubtitleOverlay ? (
           <WorkspaceSubtitleDisplay
+            key={`subtitle-overlay:${previewSource}`}
             videoRef={previewVideoRef}
             subtitleTrackRef={subtitleTrackRef}
             subtitleSource={previewSubtitleSource}

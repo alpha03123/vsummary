@@ -56,6 +56,7 @@ export function WorkspaceVideoScopePane({
       selectedContextType={shell.selectedContextType}
       selectedNode={shell.selectedNode}
       previewUrl={shell.previewUrl}
+      preferenceStorage={shell.state.preferenceStorage}
       playerSeekRequest={shell.playerSeekRequest}
       citationFocus={shell.citationFocus}
       onSeek={(request) => {

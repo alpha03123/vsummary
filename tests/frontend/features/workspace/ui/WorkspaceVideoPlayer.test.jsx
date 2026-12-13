@@ -1,6 +1,6 @@
 import { WorkspaceVideoPlayer } from "@workspace/workspace/ui/WorkspaceVideoPlayer";
 import { render } from "@src/testing/renderWorkspace";
-import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let pauseSpy;
@@ -81,32 +81,25 @@ describe("WorkspaceVideoPlayer", () => {
   });
 
   it("restores the saved position only once for the current video source", () => {
-    const { rerender, container } = render(
-      <WorkspaceVideoPlayer
-        videoSource="/api/videos/s1/v1/preview"
-        resumeSeconds={12}
-      />,
-    );
-    const video = container.querySelector("video");
-    Object.defineProperty(video, "readyState", { value: 1, configurable: true });
-    Object.defineProperty(video, "duration", { value: 60, configurable: true });
-    fireEvent.loadedMetadata(video);
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    try {
+      const { rerender, container } = render(
+        <WorkspaceVideoPlayer videoSource="/api/videos/s1/v1/preview" resumeSeconds={12} />,
+      );
+      const video = container.querySelector("video");
+      Object.defineProperty(video, "readyState", { value: 1, configurable: true });
+      Object.defineProperty(video, "duration", { value: 60, configurable: true });
+      fireEvent.loadedMetadata(video);
 
-    rerender(
-      <WorkspaceVideoPlayer
-        videoSource="/api/videos/s1/v1/preview"
-        resumeSeconds={12}
-      />,
-    );
-    expect(video.currentTime).toBe(12);
+      rerender(<WorkspaceVideoPlayer videoSource="/api/videos/s1/v1/preview" resumeSeconds={12} />);
+      expect(video.currentTime).toBe(12);
 
-    rerender(
-      <WorkspaceVideoPlayer
-        videoSource="/api/videos/s1/v1/preview"
-        resumeSeconds={24}
-      />,
-    );
-    expect(video.currentTime).toBe(12);
+      rerender(<WorkspaceVideoPlayer videoSource="/api/videos/s1/v1/preview" resumeSeconds={24} />);
+      expect(video.currentTime).toBe(12);
+      expect(play).not.toHaveBeenCalled();
+    } finally {
+      play.mockRestore();
+    }
   });
 
   it("pauses the media when the preview panel unmounts", () => {
@@ -117,25 +110,44 @@ describe("WorkspaceVideoPlayer", () => {
     expect(pauseSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("uses the native subtitle track while the video is fullscreen", async () => {
-    const { container } = render(
-      <WorkspaceVideoPlayer
-        videoSource="/api/videos/s1/v1/preview"
-        subtitleSource="/api/videos/s1/v1/subtitles.vtt"
-      />,
-    );
-    const video = container.querySelector("video");
-    const trackElement = container.querySelector("track");
+  it("keeps the native track selected in windowed mode and carries native CC changes through fullscreen", () => {
     const track = new EventTarget();
-    Object.defineProperty(track, "mode", { value: "hidden", writable: true, configurable: true });
-    Object.defineProperty(trackElement, "track", { value: track, configurable: true });
-    Object.defineProperty(document, "fullscreenElement", { value: video, configurable: true });
+    track.mode = "disabled";
+    const tracks = new EventTarget();
+    Object.defineProperty(HTMLTrackElement.prototype, "track", { value: track, configurable: true });
+    const tracksGetter = vi.spyOn(HTMLMediaElement.prototype, "textTracks", "get").mockReturnValue(tracks);
+    const onSubtitlesEnabledChange = vi.fn();
+    const props = {
+      videoSource: "/api/videos/s1/v1/preview",
+      subtitleSource: "/api/videos/s1/v1/subtitles.vtt",
+      onSubtitlesEnabledChange,
+    };
 
-    fireEvent(document, new Event("fullscreenchange"));
-    await waitFor(() => expect(track.mode).toBe("showing"));
+    try {
+      const { container, rerender } = render(<WorkspaceVideoPlayer {...props} subtitlesEnabled />);
+      const video = container.querySelector("video");
+      expect(track.mode).toBe("showing");
 
-    Object.defineProperty(document, "fullscreenElement", { value: null, configurable: true });
-    fireEvent(document, new Event("fullscreenchange"));
-    await waitFor(() => expect(track.mode).toBe("hidden"));
+      track.mode = "disabled";
+      tracks.dispatchEvent(new Event("change"));
+      expect(onSubtitlesEnabledChange).toHaveBeenCalledExactlyOnceWith(false);
+      rerender(<WorkspaceVideoPlayer {...props} subtitlesEnabled={false} />);
+
+      Object.defineProperty(document, "fullscreenElement", { value: video, configurable: true });
+      fireEvent(document, new Event("fullscreenchange"));
+      expect(track.mode).toBe("disabled");
+
+      track.mode = "showing";
+      tracks.dispatchEvent(new Event("change"));
+      expect(onSubtitlesEnabledChange).toHaveBeenLastCalledWith(true);
+      rerender(<WorkspaceVideoPlayer {...props} subtitlesEnabled />);
+      Object.defineProperty(document, "fullscreenElement", { value: null, configurable: true });
+      fireEvent(document, new Event("fullscreenchange"));
+      expect(track.mode).toBe("showing");
+    } finally {
+      delete document.fullscreenElement;
+      delete HTMLTrackElement.prototype.track;
+      tracksGetter.mockRestore();
+    }
   });
 });

@@ -172,3 +172,25 @@ export function pruneSeriesFoldersVideos(state, validVideoIds) {
   }
   return changed ? { ...state, videoFolderMap: nextMap } : state;
 }
+
+const VIDEO_SORT_STORAGE_PREFIX = "video-include.video-sort";
+const VIDEO_SORT_MODES = new Set(["episode", "title", "recent"]);
+
+export function loadVideoSort(seriesId, storage) {
+  const store = seriesId ? resolveStorage(storage) : null;
+  try {
+    const saved = store?.getItem(`${VIDEO_SORT_STORAGE_PREFIX}:${seriesId}`);
+    return VIDEO_SORT_MODES.has(saved) ? saved : "episode";
+  } catch {
+    return "episode";
+  }
+}
+
+export function persistVideoSort(seriesId, mode, storage) {
+  const store = seriesId ? resolveStorage(storage) : null;
+  try {
+    store?.setItem(`${VIDEO_SORT_STORAGE_PREFIX}:${seriesId}`, mode);
+  } catch {
+    // Ignore storage quota or restricted storage errors.
+  }
+}
