@@ -56,12 +56,14 @@ def _is_nvidia_cuda_available() -> bool:
             ["nvidia-smi"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=2,
             check=False,
         )
     except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
         return False
-    return completed.returncode == 0 and "NVIDIA-SMI" in completed.stdout
+    return completed.returncode == 0 and "NVIDIA-SMI" in (completed.stdout or "")
 
 
 def _detect_accelerator(system_name: str, nvidia_cuda_available: bool) -> str:
@@ -85,12 +87,14 @@ def _has_amd_display_adapter() -> bool:
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=2,
             check=False,
         )
     except (FileNotFoundError, OSError, subprocess.TimeoutExpired):
         return False
-    adapters = completed.stdout.lower()
+    adapters = (completed.stdout or "").lower()
     return completed.returncode == 0 and ("amd" in adapters or "radeon" in adapters)
 
 
