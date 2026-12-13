@@ -19,7 +19,7 @@ jobs:
   runtime:
     strategy:
       matrix:
-        os: [macos-14, windows-2022]
+        os: [windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:

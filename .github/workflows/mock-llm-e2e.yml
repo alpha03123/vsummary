@@ -3,6 +3,7 @@ name: Mock LLM E2E
 on:
   pull_request:
   push:
+    branches: [main]
 
 jobs:
   mock-llm-e2e:
