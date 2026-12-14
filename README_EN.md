@@ -123,6 +123,8 @@ cd src/frontend && npm ci && npm run build && cd ../..
 
 `start.command` starts a private MySQL instance, runs migrations and opens `http://127.0.0.1:4173`.
 
+For a single-terminal dev workflow with unified colored logs (`backend` / `frontend` / `mysql`, rotated under `.vsummary/logs/`), run `python scripts/dev_start.py`. Pass `--install-cli [name]` (default `vsummary`) to register a global command, or `--logs` to follow the combined log.
+
 ### MySQL for source installs
 
 The source version needs a MySQL 8.4 runtime, but not a system service. `start.bat` looks for it in `VSUMMARY_MYSQL_HOME`, then `PATH`, then `%ProgramFiles%\MySQL`, and runs its own private instance on the loopback address. If auto-detection fails:

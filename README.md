@@ -89,6 +89,7 @@
 
 - [下载 Windows 整合包](https://github.com/alpha03123/vsummary/releases/latest)：CPU / GPU 两种，解压后运行 `start.bat`。
 - [安装、硬件与 ASR 配置](docs/installation.md)：Windows NVIDIA、Windows AMD、macOS 的环境、模型与启动方式。
+- 源码版单终端启动与全局命令：支持 `python scripts/dev_start.py` 聚合查看前后端与 MySQL 实时日志，并用 `--install-cli` 注册全局 `vsummary` 命令，见[单终端 CLI 启动](docs/installation.md#单终端-cli-启动与日志追踪可选)。
 
 ### 源码版 MySQL
 
