@@ -179,6 +179,34 @@ embedding_device = "cpu"
 - LLM API 配置仍保存在源码目录的 `.env`；模型位于 `data/models/`。
 - 更换数据目录会创建独立数据库及钥匙串条目；不要只移动数据库而遗漏对应凭据。
 
+## 单终端 CLI 启动与日志追踪（可选）
+
+除了 `start.bat` / `start.command`，源码版也可以用 `scripts/dev_start.py` 在单个终端内启动前后端并实时追踪全部日志：
+
+```powershell
+conda activate vsummary
+python scripts/dev_start.py
+```
+
+- 在同一终端按时间线彩色输出 `[backend]`、`[frontend]`、`[mysql]`（增量追踪 `mysqld.err`），等待 `/api/health` 就绪后再拉起前端，按 `Ctrl+C` 统一退出并关闭托管 MySQL。
+- 日志会自动剥离颜色码并轮转保存到 `.vsummary/logs/`（`combined.log`、`backend.log`、`frontend.log`、`mysql.log`）。
+- 首次启动若缺少 `src/frontend/node_modules`，会自动执行 `npm install`。
+
+常用参数：
+
+```powershell
+# 注册为全局命令（默认注册为 vsummary，之后在任意目录直接运行 vsummary 启动）
+python scripts/dev_start.py --install-cli
+# 也可自定义命令名，例如：
+python scripts/dev_start.py --install-cli vsummary-webui
+
+# 另开终端实时追踪合并日志
+python scripts/dev_start.py --logs
+
+# 仅启动后端 / 指定端口
+python scripts/dev_start.py --backend-only --port 8002
+```
+
 ## 不想配置本地 ASR
 
 如果本地模型下载、显卡环境或编译 `whisper.cpp` 的操作较麻烦，推荐使用阿里云百炼的云端 ASR。它不需要下载本地转写模型，也不依赖本机 GPU
