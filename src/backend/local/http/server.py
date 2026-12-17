@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import sys
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import uvicorn
@@ -82,7 +83,12 @@ def local_server(*, mysql_home: Path, data_root: Path | None = None,
             )
         )
         data_root = managed_mysql.paths.root
-        sessions = create_session_factory(database_options)
+        # 并发转写和进度订阅会反复用到峰值连接。按需建立并保留它们，避免每轮轮询重新握手。
+        sessions = create_session_factory(replace(
+            database_options,
+            pool_size=database_options.pool_size + database_options.max_overflow,
+            max_overflow=0,
+        ))
         workspace_id = SqlVideoWorkspace.get_local_workspace_id(sessions)
         if workspace_id is None:
             workspace_id = SqlControlPlaneRepository(sessions).create_workspace(

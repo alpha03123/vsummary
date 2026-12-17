@@ -3,20 +3,63 @@ from __future__ import annotations
 import sys
 import types
 import unittest
+import wave
 from pathlib import Path
-from faster_whisper.transcribe import Segment, TranscriptionInfo, TranscriptionOptions
-from faster_whisper.vad import VadOptions
-from tests._api_fixtures import mock_service
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import numpy as np
+from faster_whisper.transcribe import Segment, TranscriptionInfo, TranscriptionOptions
+from faster_whisper.vad import VadOptions
 
 from backend.video_summary.infrastructure.asr.faster_whisper_transcriber import (
     FasterWhisperTranscriber,
     _discover_nvidia_bin_dirs,
 )
+from tests._api_fixtures import mock_service
 
 
 class FasterWhisperTranscriberTests(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        self.audio_path = directory / "audio.wav"
+        self.output_stem = directory / "transcript"
+        self._write_audio()
+
+    def _write_audio(self, *, rate: int = 16000, channels: int = 1, width: int = 2) -> None:
+        with wave.open(str(self.audio_path), "wb") as audio:
+            audio.setparams((channels, width, rate, 0, "NONE", "not compressed"))
+            audio.writeframes(np.array([-32768, -16384, 0, 32767], dtype=np.int16).tobytes())
+
+    def test_passes_normalized_mono_samples_directly_to_whisper(self) -> None:
+        transcriber = self._build_transcriber()
+        with patch.object(
+            transcriber._model,
+            "transcribe",
+            return_value=(iter([_segment("Hello")]), _transcription_info(duration=2.0, language="en")),
+        ) as transcribe:
+            progress = []
+            transcriber.transcribe(self.audio_path, self.output_stem, progress.append)
+
+        audio = transcribe.call_args.args[0]
+        self.assertEqual(audio.dtype, np.float32)
+        np.testing.assert_array_equal(audio, [-1.0, -0.5, 0.0, 32767 / 32768])
+        self.assertTrue(transcribe.call_args.kwargs["vad_filter"])
+        self.assertEqual(progress, [0.5])
+
+    def test_rejects_incompatible_or_truncated_audio_before_inference(self) -> None:
+        transcriber = self._build_transcriber()
+        for options in ({"rate": 8000}, {"channels": 2}, {"width": 1}):
+            with self.subTest(options=options):
+                self._write_audio(**options)
+                with self.assertRaises(ValueError):
+                    transcriber.transcribe(self.audio_path, self.output_stem)
+
+        self._write_audio()
+        self.audio_path.write_bytes(self.audio_path.read_bytes()[:-2])
+        with self.assertRaises(ValueError):
+            transcriber.transcribe(self.audio_path, self.output_stem)
+
     def test_cpu_transcriber_does_not_require_nvidia_packages(self) -> None:
         fake_module = types.ModuleType("faster_whisper")
         fake_module.WhisperModel = FakeWhisperModel
@@ -66,7 +109,7 @@ class FasterWhisperTranscriberTests(unittest.TestCase):
                 "transcribe",
                 return_value=(iter([]), _transcription_info(duration=0, language="zh")),
             ) as transcribe:
-                transcriber.transcribe(Path("audio.wav"), Path("transcript"))
+                transcriber.transcribe(self.audio_path, self.output_stem)
         finally:
             if previous_module is None:
                 sys.modules.pop("faster_whisper", None)
@@ -89,7 +132,7 @@ class FasterWhisperTranscriberTests(unittest.TestCase):
             "backend.video_summary.infrastructure.asr.faster_whisper_transcriber._load_chinese_simplifier",
             return_value=lambda text: text.replace("繁體", "繁体"),
         ) as simplify_chinese:
-            transcript = transcriber.transcribe(Path("audio.wav"), Path("transcript"))
+            transcript = transcriber.transcribe(self.audio_path, self.output_stem)
 
         self.assertEqual(transcribe.call_args.kwargs["language"], None)
         self.assertEqual(transcript.language, "zh")
@@ -109,7 +152,7 @@ class FasterWhisperTranscriberTests(unittest.TestCase):
             "backend.video_summary.infrastructure.asr.faster_whisper_transcriber._load_chinese_simplifier",
             side_effect=AssertionError("English transcript must not use OpenCC"),
         ):
-            transcript = transcriber.transcribe(Path("audio.wav"), Path("transcript"))
+            transcript = transcriber.transcribe(self.audio_path, self.output_stem)
 
         self.assertEqual(transcribe.call_args.kwargs["language"], None)
         self.assertEqual(transcript.language, "en")
@@ -130,13 +173,15 @@ class FasterWhisperTranscriberTests(unittest.TestCase):
 
 
 class FakeWhisperModel:
+    feature_extractor = types.SimpleNamespace(sampling_rate=16000)
+
     def __init__(self, model_size: str, *, device: str, compute_type: str) -> None:
         self.model_size = model_size
         self.device = device
         self.compute_type = compute_type
 
-    def transcribe(self, audio_path: str, **kwargs):
-        del audio_path, kwargs
+    def transcribe(self, audio: np.ndarray, **kwargs):
+        del audio, kwargs
         raise AssertionError("transcribe must be patched in this test")
 
 

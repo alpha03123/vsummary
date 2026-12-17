@@ -310,7 +310,7 @@ export function WorkspaceSettingsPanel({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col overflow-y-auto relative bg-surface scroll-smooth">
-        <div className="sticky top-0 bg-surface/80 backdrop-blur-md z-30 p-6 flex justify-end">
+        <div className="sticky top-0 bg-surface z-30 p-6 flex justify-end">
           <button
             type="button"
             className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-soft text-subtle hover:bg-softer transition-colors shadow-sm"
@@ -1751,7 +1751,7 @@ export function WorkspaceSettingsPanel({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 z-[100] bg-surface/60 backdrop-blur-sm flex items-center justify-center p-6"
+            className="absolute inset-0 z-[100] bg-surface/90 flex items-center justify-center p-6"
           >
             <motion.div
               initial={{ scale: 0.95, y: 10 }}
@@ -1789,7 +1789,7 @@ export function WorkspaceSettingsPanel({
 
       <AnimatePresence>
         {showUpdateConfirm && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-[100] flex items-center justify-center bg-surface/60 p-6 backdrop-blur-sm">
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-[100] flex items-center justify-center bg-surface/90 p-6">
             <motion.div initial={{ scale: 0.95, y: 10 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 10 }} className="w-full max-w-[360px] rounded-[1.5rem] border border-line bg-surface p-7 text-center shadow-[0_20px_40px_rgba(0,0,0,0.15)]">
               <h3 className="mb-2 text-xl font-bold text-strong">确认更新？</h3>
               <p className="mb-6 text-[13px] leading-relaxed text-subtle">请确保没有正在处理的任务再更新。系统会先准备更新文件，完成后开始短倒计时并自动重启。</p>

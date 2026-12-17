@@ -225,7 +225,7 @@ function StageBadge({ stage }) {
     return <span className="absolute left-2.5 top-2.5 rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-on-accent shadow-sm">{STAGE_LABELS[stage]}</span>;
   }
   if (stage === "linked" || stage === "missing") {
-    return <span className="absolute left-2.5 top-2.5 rounded-full bg-surface/90 px-2.5 py-0.5 text-xs font-semibold text-subtle shadow-sm backdrop-blur">{STAGE_LABELS[stage]}</span>;
+    return <span className="absolute left-2.5 top-2.5 rounded-full bg-surface/90 px-2.5 py-0.5 text-xs font-semibold text-subtle shadow-sm">{STAGE_LABELS[stage]}</span>;
   }
   return null;
 }
@@ -240,7 +240,7 @@ function ProgressLine({ processed, total }) {
 
 function SelectMark({ selected }) {
   return (
-    <span className={`absolute right-2.5 top-2.5 z-10 flex h-6 w-6 items-center justify-center rounded-full border-2 shadow-sm transition-colors ${selected ? "border-accent bg-accent text-on-accent" : "border-white bg-black/20 text-transparent backdrop-blur"}`}>
+    <span className={`absolute right-2.5 top-2.5 z-10 flex h-6 w-6 items-center justify-center rounded-full border-2 shadow-sm transition-colors ${selected ? "border-accent bg-accent text-on-accent" : "border-white bg-black/40 text-transparent"}`}>
       <Check size={14} strokeWidth={3} />
     </span>
   );
@@ -275,7 +275,7 @@ function CardShell({ onClick, label, stacked = false, selectable = false, select
 }
 
 function CornerTag({ children }) {
-  return <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-lg bg-black/70 px-2 py-0.5 text-xs font-semibold tabular-nums text-white backdrop-blur">{children}</span>;
+  return <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-lg bg-black/75 px-2 py-0.5 text-xs font-semibold tabular-nums text-white">{children}</span>;
 }
 
 function SeriesCard({ series, jobStates, selecting, selected, onOpen, onToggle }) {
@@ -594,7 +594,7 @@ export function WorkspaceLibraryHomePane({
           exit={{ opacity: 0 }}
           className="pointer-events-none absolute inset-0 z-30 flex p-3"
         >
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-accent/60 bg-surface/85 text-center backdrop-blur-sm">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-accent/60 bg-surface/95 text-center">
             <Upload size={26} className="text-accent" />
             <p className="text-base font-semibold text-accent">松手开始上传</p>
             <p className="text-sm text-accent/80">视频或音频文件，可以一次放多个</p>

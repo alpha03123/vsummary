@@ -117,8 +117,6 @@ export function WorkspaceReadingPane({
   seriesMindmap,
   seriesMindmapAvailable,
   seriesMindmapLoading,
-  seriesOverviewSummariesByVideoId,
-  seriesOverviewLoading,
   generatingSeriesMindmap,
   onGenerateSeriesMindmap,
   onSelectVideo,
@@ -158,12 +156,7 @@ export function WorkspaceReadingPane({
   const rawPreviewSource = tools?.preview?.previewUrl ?? previewUrl;
   const previewSource = rawPreviewSource ? api.resourceUrl(rawPreviewSource) : undefined;
   const previewSubtitleSource = tools?.preview?.subtitleUrl ?? null;
-  const toolHeaderBadge = resolveSeriesOverviewBadge({
-    toolId,
-    activeSeries,
-    seriesOverviewSummariesByVideoId,
-    seriesOverviewLoading,
-  });
+  const toolHeaderBadge = resolveSeriesOverviewBadge(toolId, seriesVideos);
 
   function openAiSummaryTranscript(reference) {
     if (!reference || !Number.isFinite(reference.seconds)) {
@@ -264,10 +257,9 @@ export function WorkspaceReadingPane({
                   ) : null}
                   {toolId === "series-overview" ? (
                     <WorkspaceSeriesOverviewView
+                      key={activeSeries.id}
                       activeSeries={activeSeries}
                       ui={ui}
-                      summariesByVideoId={seriesOverviewSummariesByVideoId}
-                      loading={seriesOverviewLoading}
                       citationFocus={citationFocus}
                       onOpenVideoOverview={(videoId) => {
                         if (onOpenVideoTool) {
@@ -471,20 +463,11 @@ function buildSeriesToolItems({ activeSeries }) {
   }));
 }
 
-function resolveSeriesOverviewBadge({
-  toolId,
-  activeSeries,
-  seriesOverviewSummariesByVideoId,
-  seriesOverviewLoading,
-}) {
-  if (toolId !== "series-overview" || seriesOverviewLoading) {
+function resolveSeriesOverviewBadge(toolId, videos) {
+  if (toolId !== "series-overview" || !videos.length) {
     return null;
   }
-  const videos = activeSeries?.videos ?? [];
-  if (!videos.length) {
-    return null;
-  }
-  const generated = videos.filter((video) => seriesOverviewSummariesByVideoId?.[video.id]).length;
+  const generated = videos.filter((video) => video.processed).length;
   return `${generated} / ${videos.length} 视频概括`;
 }
 

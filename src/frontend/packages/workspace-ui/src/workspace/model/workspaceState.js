@@ -425,8 +425,6 @@ export function createInitialWorkspaceState({storage=window.localStorage,ui={},p
     seriesMindmap: null,
     seriesMindmapLoading: false,
     generatingSeriesMindmap: false,
-    seriesOverviewSummariesByVideoId: {},
-    seriesOverviewLoading: false,
     seriesSelectedNodeId: null,
     generatingVideoKey: null,
     generatingSeriesId: null,

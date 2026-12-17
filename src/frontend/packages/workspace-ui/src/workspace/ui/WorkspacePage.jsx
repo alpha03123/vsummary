@@ -64,7 +64,6 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
     mindmap,
     seriesMindmap,
     seriesMindmapAvailable,
-    seriesOverviewSummariesByVideoId,
     knowledgeCards,
     knowledgeCardsGenerating,
     knowledgeCardsFeedback,
@@ -818,7 +817,7 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
                   actions.closeSettingsPanel();
                 }
               }}
-              className="absolute inset-0 z-50 bg-black/20 backdrop-blur-md flex justify-center items-center p-4 md:p-8"
+              className="absolute inset-0 z-50 bg-black/40 flex justify-center items-center p-4 md:p-8"
             >
               <Suspense fallback={<WorkspaceModalLoadingState />}>
                 <SettingsPanel page={page} />
@@ -842,7 +841,7 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
                   actions.closeUsagePage();
                 }
               }}
-              className="absolute inset-0 z-50 bg-black/20 backdrop-blur-md flex justify-center items-center p-4 md:p-8"
+              className="absolute inset-0 z-50 bg-black/40 flex justify-center items-center p-4 md:p-8"
             >
               <Suspense fallback={<WorkspaceModalLoadingState />}>
                 <UsagePanel page={page} />
