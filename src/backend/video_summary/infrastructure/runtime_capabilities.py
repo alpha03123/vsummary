@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
 from importlib.util import find_spec
 import platform
 import subprocess
+from threading import Lock
+
+
+_probe_lock = Lock()
 
 
 @dataclass(frozen=True)
@@ -21,6 +26,14 @@ class RuntimeCapabilities:
 
 
 def detect_runtime_capabilities() -> RuntimeCapabilities:
+    """设置和模型列表会在首屏并发请求，共享同一份进程级硬件快照。"""
+    # functools.cache 单独使用时，多个冷启动请求仍可同时执行硬件探测。
+    with _probe_lock:
+        return _detect_runtime_capabilities()
+
+
+@cache
+def _detect_runtime_capabilities() -> RuntimeCapabilities:
     """检测当前进程能否使用项目的 NVIDIA CUDA 加速链路。
 
     faster-whisper 与 FastEmbed 的 GPU 实现均依赖 CUDAExecutionProvider 或 CUDA，

@@ -1116,7 +1116,7 @@ export function WorkspaceLibraryPanel({
     setEditingFolderName("");
   };
 
-  const renderVideoRow = (video, index) => {
+  const renderVideoRow = (video) => {
     const isActive = video.id === selectedVideo?.id && selectedContextType !== "series";
     const indexState = indexSnapshot?.seriesId === activeSeries?.id ? indexSnapshot.videoStates?.[video.id] : null;
     const selected = selectedVideoSet.has(video.id);
@@ -1126,14 +1126,13 @@ export function WorkspaceLibraryPanel({
         role="button"
         tabIndex={0}
         title={getVideoMediaIdentifier(video) || undefined}
-        className={`group/video motion-stagger relative z-10 flex cursor-pointer gap-3 rounded-xl px-2.5 py-2 text-left outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent/30 ${
+        className={`group/video [content-visibility:auto] [contain-intrinsic-height:auto_45px] relative z-10 flex cursor-pointer gap-3 rounded-xl px-2.5 py-2 text-left outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent/30 ${
           isActive
             ? ""
             : selected
               ? "bg-accent/8 hover:bg-accent/12"
               : "hover:bg-soft/70"
         }`}
-        style={{ "--stagger-index": index }}
         onClick={(event) => handleVideoRowClick(event, video)}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
@@ -1586,7 +1585,7 @@ export function WorkspaceLibraryPanel({
                 {!folder.collapsed ? (
                   <div className="flex flex-col gap-0.5 border-t border-line-soft/70 px-1.5 py-1">
                     {folderVideos.length > 0 ? (
-                      folderVideos.map((video, index) => renderVideoRow(video, index))
+                      folderVideos.map(renderVideoRow)
                     ) : (
                       <p className="px-3 py-2 text-xs text-faint">暂无视频，勾选视频后可点击底栏“分组”移入</p>
                     )}
@@ -1600,7 +1599,7 @@ export function WorkspaceLibraryPanel({
             <p className="mb-1 mt-1 px-2.5 text-xs font-semibold text-faint">未分组</p>
           ) : null}
 
-          {ungroupedVideos.map((video, index) => renderVideoRow(video, index))}
+          {ungroupedVideos.map(renderVideoRow)}
 
           {!isPlayground && filteredVideos.length === 0 ? (
             <div className="workspace-elevated-panel rounded-2xl border border-dashed border-line/80 px-4 py-8 text-center text-sm text-subtle">

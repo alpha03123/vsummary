@@ -17,7 +17,7 @@ export function ExampleCards(){
     {/* Same card as the library grid, so the samples look like what the user's own videos become. */}
     <span className="relative block aspect-video overflow-hidden rounded-2xl border border-line/80 bg-soft shadow-sm transition-all duration-300 group-hover:-translate-y-0.5 group-hover:shadow-md group-focus-visible:ring-4 group-focus-visible:ring-accent/25">
      {example.cover_url&&<img src={example.cover_url} alt="" loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"/>}
-     <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-lg bg-black/70 px-2 py-0.5 text-xs font-semibold tabular-nums text-white backdrop-blur"><Play size={11} fill="currentColor"/>{formatDuration(example.duration_seconds)}</span>
+     <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-lg bg-black/75 px-2 py-0.5 text-xs font-semibold tabular-nums text-white"><Play size={11} fill="currentColor"/>{formatDuration(example.duration_seconds)}</span>
     </span>
     <span className="mt-3 line-clamp-2 text-[15px] font-semibold leading-snug text-strong transition-colors group-hover:text-accent">{example.title}</span>
     <span className="mt-1 text-xs text-faint">{example.counts.chapters} 个章节 · {example.counts.cards} 张知识卡片</span>

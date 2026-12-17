@@ -1,9 +1,5 @@
 @import "katex/dist/katex.min.css";
 @import "react-mosaic-component/react-mosaic-component.css";
-/* IBM Plex Sans is loaded by the host (index.html link or @fontsource); Chinese uses system fonts.
-   Previously this file @imported "Public Sans", which was never referenced by
-   the Tailwind fontFamily config actually in use — a redundant network request
-   that has been removed to keep typography single-sourced. */
 
 @tailwind base;
 @tailwind components;
@@ -51,7 +47,6 @@
       0 0 0 1px rgba(148, 163, 184, 0.10);
     --workspace-muted-bg: rgb(var(--muted));
     --workspace-muted-border: rgba(148, 163, 184, 0.20);
-    --workspace-toolbar-bg: rgb(var(--surface) / 0.88);
     --workspace-hero-bg: rgb(var(--surface));
     --workspace-elevated-bg: rgb(var(--raised));
     --workspace-elevated-shadow:
@@ -119,7 +114,6 @@
     --workspace-panel-border: rgb(var(--line));
     --workspace-panel-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 10px 30px rgba(8, 10, 9, 0.35);
     --workspace-muted-border: rgb(var(--line) / 0.8);
-    --workspace-toolbar-bg: rgb(var(--surface) / 0.95);
     --workspace-hero-bg: rgb(var(--canvas));
     --workspace-elevated-shadow: 0 18px 48px rgba(8, 10, 9, 0.35);
     --workspace-accent-bg: rgb(var(--workspace-accent-color) / 0.08);
@@ -260,7 +254,6 @@
       border-color 260ms ease,
       color 260ms ease,
       box-shadow 260ms ease,
-      backdrop-filter 260ms ease,
       background 320ms ease;
   }
 
@@ -268,11 +261,6 @@
     background: var(--workspace-panel-bg);
     border-color: var(--workspace-panel-border);
     box-shadow: var(--workspace-panel-shadow);
-    /* Light: real white card on slate base — no blur needed */
-    /* Dark: glass effect with blur */
-  }
-  .dark .workspace-panel {
-    backdrop-filter: blur(16px);
   }
 
   .workspace-muted-panel {
@@ -286,9 +274,8 @@
   }
 
   .workspace-toolbar-surface {
-    background: var(--workspace-toolbar-bg);
+    background: rgb(var(--surface));
     border-color: var(--workspace-panel-border);
-    backdrop-filter: blur(14px);
     /* Light: white toolbar with gentle bottom shadow */
     box-shadow: 0 1px 0 rgb(var(--line));
   }

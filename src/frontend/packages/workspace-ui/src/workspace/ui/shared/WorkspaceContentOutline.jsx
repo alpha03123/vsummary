@@ -23,7 +23,7 @@ export function WorkspaceContentOutline({ label = "正文目录", items = [], ac
         {/* --content-sticky-top: height of a sticky bar the parent pins above this content (the series
             overview's video title), so the outline sits under it instead of being covered.
             --content-sticky-gap: extra space above the desktop outline when the scroller has no top padding. */}
-        <div className="sticky top-[var(--content-sticky-top,0px)] z-20 mb-4 bg-surface/95 py-2 backdrop-blur @[650px]:hidden">
+        <div className="sticky top-[var(--content-sticky-top,0px)] z-20 mb-4 bg-surface py-2 @[650px]:hidden">
           <button
             type="button"
             onClick={() => setOpen((current) => !current)}

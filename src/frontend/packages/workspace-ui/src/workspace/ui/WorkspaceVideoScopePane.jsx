@@ -42,8 +42,6 @@ export function WorkspaceVideoScopePane({
       seriesMindmap={shell.seriesMindmap}
       seriesMindmapAvailable={shell.seriesMindmapAvailable}
       seriesMindmapLoading={generation.seriesMindmapLoading}
-      seriesOverviewSummariesByVideoId={shell.seriesOverviewSummariesByVideoId}
-      seriesOverviewLoading={generation.seriesOverviewLoading}
       generatingSeriesMindmap={generation.generatingSeriesMindmap}
       mindmapGenerationProgress={generation.mindmapGenerationProgress}
       knowledgeCards={shell.knowledgeCards}

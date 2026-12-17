@@ -41,8 +41,9 @@ async function checkBackendHealth() {
   return response.json();
 }
 
-async function loadVideoSummary(seriesId, videoId) {
-  return toWorkspaceSummary(await fetchJson(`/api/videos/${encodeURIComponent(seriesId)}/${encodeURIComponent(videoId)}/summary`));
+async function loadVideoSummary(seriesId, videoId, signal) {
+  const path = `/api/videos/${encodeURIComponent(seriesId)}/${encodeURIComponent(videoId)}/summary`;
+  return toWorkspaceSummary(await fetchJson(path, { signal }));
 }
 
 async function updateVideoSummary(seriesId, videoId, summary) {

@@ -32,8 +32,6 @@ export function useWorkspaceController() {
   const mindmap = state.mindmap;
   const seriesMindmap = state.seriesMindmap;
   const seriesMindmapLoading = state.seriesMindmapLoading;
-  const seriesOverviewSummariesByVideoId = state.seriesOverviewSummariesByVideoId;
-  const seriesOverviewLoading = state.seriesOverviewLoading;
   const generatingSeriesMindmap = state.generatingSeriesMindmap;
   const mindmapGenerationProgress = state.mindmapGenerationProgress;
 
@@ -215,8 +213,6 @@ export function useWorkspaceController() {
     seriesMindmap,
     seriesMindmapAvailable,
     seriesMindmapLoading,
-    seriesOverviewSummariesByVideoId,
-    seriesOverviewLoading,
     generatingSeriesMindmap,
     mindmapGenerationProgress,
     knowledgeCards: state.knowledgeCards,
