@@ -12,8 +12,11 @@ from __future__ import annotations
 import importlib.util
 import os
 import sys
+import wave
 from pathlib import Path
 from typing import Callable
+
+import numpy as np
 
 from backend.video_summary.domain.models import Transcript, TranscriptSegment
 
@@ -108,8 +111,7 @@ class FasterWhisperTranscriber:
           实际写盘由调用方负责。
 
         Args:
-            audio_path: 待转写的音频文件路径（建议为 16kHz 单声道 WAV，由
-                `FfmpegMediaProcessor.extract_audio` 预先生成）。
+            audio_path: 由 `FfmpegMediaProcessor.extract_audio` 生成的单声道 PCM16 WAV。
             output_stem: 用于定位输出目录的"目标路径前缀"，本方法只会确保其
                 父目录存在。
             on_progress: 进度回调，参数为 `0~1` 的浮点进度。
@@ -119,7 +121,7 @@ class FasterWhisperTranscriber:
         """
         output_stem.parent.mkdir(parents=True, exist_ok=True)
         segments_iter, info = self._model.transcribe(
-            str(audio_path),
+            _read_pcm_audio(audio_path, self._model.feature_extractor.sampling_rate),
             language=self._language,
             vad_filter=True,
             **self._decode_options,
@@ -149,6 +151,20 @@ class FasterWhisperTranscriber:
         if self._simplify_chinese is None:
             self._simplify_chinese = _load_chinese_simplifier()
         return self._simplify_chinese(normalized)
+
+
+def _read_pcm_audio(audio_path: Path, sampling_rate: int) -> np.ndarray:
+    """复用 FFmpeg 已重采样的音频，避免 faster-whisper 重复解码时触发全进程垃圾回收。"""
+    with wave.open(str(audio_path), "rb") as audio:
+        if audio.getframerate() != sampling_rate or audio.getnchannels() != 1 or audio.getsampwidth() != 2:
+            raise ValueError(f"转写音频必须是 {sampling_rate} Hz 单声道 PCM16 WAV。")
+        frame_count = audio.getnframes()
+        frames = audio.readframes(frame_count)
+        if len(frames) != frame_count * audio.getsampwidth():
+            raise ValueError("转写音频不完整，实际采样数与 WAV 文件头不符。")
+
+    samples = np.frombuffer(frames, dtype=np.int16)
+    return np.divide(samples, 32768.0, dtype=np.float32)
 
 
 def _load_chinese_simplifier() -> Callable[[str], str]:

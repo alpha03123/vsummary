@@ -15,6 +15,7 @@ dependencies:
     - alembic>=1.14,<2
     - PyMySQL>=1.1,<2
     - faster-whisper>=1.1,<2
+    - numpy>=1.23,<3
     - opencc-python-reimplemented>=0.1,<1
     - huggingface-hub>=0.24,<1
     - dashscope>=1.24,<2
