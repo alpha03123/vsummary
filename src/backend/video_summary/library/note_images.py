@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,7 +18,10 @@ NOTE_TIME_MARKER = re.compile(r"\[\[TIME:" + _TIME_VALUE + r"\]\]")
 def readable_note_content(content: str, *, frame_label: str = "视频画面") -> str:
     """Keep time references legible outside the player, including in search results."""
     def time_label(match):
-        seconds = round(parse_note_image_timestamp(match["timestamp"]), 3)
+        try:
+            seconds = round(parse_note_image_timestamp(match["timestamp"]), 3)
+        except (ValueError, OverflowError):
+            return "时间不可用"
         _, dot, fraction = format_note_image_timestamp(seconds).partition(".")
         return format_note_image_label(seconds) + dot + fraction
 
@@ -45,7 +49,7 @@ def parse_note_image_markers(content: str) -> list[NoteImageMarker]:
     for match in NOTE_IMAGE_MARKER.finditer(content):
         try:
             seconds = parse_note_image_timestamp(match.group("timestamp"))
-        except ValueError:
+        except (ValueError, OverflowError):
             continue
         result.append(NoteImageMarker(raw=match.group(0), seconds=seconds, start=match.start(), end=match.end()))
     return result
@@ -64,6 +68,8 @@ def parse_note_image_timestamp(value: str) -> float:
         seconds = int(hours) * 3600 + int(minutes) * 60 + float(seconds_part)
     else:
         raise ValueError("图片标记时间格式无效。")
+    if not math.isfinite(seconds):
+        raise ValueError("图片标记时间无效。")
     if seconds < 0:
         raise ValueError("图片标记时间不能小于 0。")
     return seconds

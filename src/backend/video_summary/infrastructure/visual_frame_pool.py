@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from collections.abc import Callable
 import json
@@ -17,6 +17,7 @@ from threading import BoundedSemaphore, Lock
 
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 
+from backend.core.concurrency import FileRequestLimiter, request_slot
 from backend.shared.filesystem import atomic_write_text
 from backend.video_summary.generation.cancellation import GenerationCancellationContext, ProcessHandle
 from backend.video_summary.generation.ports import NoVideoFramesError
@@ -39,6 +40,25 @@ _POOL_LOCKS_GUARD = Lock()
 # CPU together; unset means no limit. Cached pools never wait.
 _EXTRACTION_LIMIT = os.environ.get("VSUMMARY_FRAME_EXTRACTION_CONCURRENCY", "").strip()
 _EXTRACTION_SLOTS = BoundedSemaphore(max(1, int(_EXTRACTION_LIMIT))) if _EXTRACTION_LIMIT else nullcontext()
+
+
+_shared_slots: FileRequestLimiter | None = None
+
+
+def configure_frame_slots(root: Path) -> None:
+    """Share the host's extraction budget between independent API and worker processes."""
+    global _shared_slots
+    _shared_slots = FileRequestLimiter(root, {"frames": max(1, int(_EXTRACTION_LIMIT or 1))})
+
+
+@contextmanager
+def frame_extraction_slot(*, wait: bool = True):
+    if _shared_slots is None:
+        with _EXTRACTION_SLOTS:
+            yield
+        return
+    with request_slot("frames", limiter=_shared_slots, wait=wait):
+        yield
 
 
 @dataclass(frozen=True)
@@ -92,7 +112,7 @@ def _build_or_load_visual_frame_pool(
         _remove_raw_frames(raw_dir)
         return cached
 
-    with _EXTRACTION_SLOTS:
+    with frame_extraction_slot():
         return _sample_visual_frame_pool(
             video_path=video_path,
             pool_dir=pool_dir,

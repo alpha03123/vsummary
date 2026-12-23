@@ -24,7 +24,7 @@ export function formatNoteTimestamp(value) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function NoteEditor({ savingNote, value, onChange, playbackTime, playerRef, canInsertFrame, placeholder }) {
+function NoteEditor({ savingNote, value, onChange, playbackTime, playerRef, canInsertFrame, insertionHint, placeholder }) {
   const editor = useRef(null);
   const ready = Number.isFinite(playbackTime);
   const [feedback, setFeedback] = useState("");
@@ -56,7 +56,7 @@ function NoteEditor({ savingNote, value, onChange, playbackTime, playerRef, canI
         {ready && <span className="text-xs tabular-nums text-subtle">{formatTimestamp(playbackTime)}</span>}
       </div>
       <p role="status" className="text-xs leading-5 text-subtle">
-        {!ready ? "打开视频预览并等待播放器就绪后即可插入。" : feedback || "内容会插入光标所在位置。"}
+        {!ready ? insertionHint ?? "打开视频预览并等待播放器就绪后即可插入。" : feedback || (insertionHint && !playerRef?.current ? "使用上次预览的位置，打开视频预览可调整时间。" : "内容会插入光标所在位置。")}
       </p>
       <textarea ref={editor} value={value} placeholder={placeholder}
         onChange={(event) => { setFeedback(""); onChange(event.target.value); }}
@@ -117,6 +117,7 @@ export function WorkspaceNotesView({
   playbackTime,
   playerRef,
   canInsertFrame,
+  insertionHint,
   noteImageContext = null,
   onSeek,
 }) {
@@ -216,7 +217,7 @@ export function WorkspaceNotesView({
           />
           <div className="my-4 h-px w-full bg-soft" />
           <NoteEditor savingNote={savingNote} value={content} onChange={changeContent} placeholder="记录重要细节、结论或待办事项..."
-            playbackTime={playbackTime} playerRef={playerRef} canInsertFrame={canInsertFrame} />
+            playbackTime={playbackTime} playerRef={playerRef} canInsertFrame={canInsertFrame} insertionHint={insertionHint} />
           <div className="mt-6 flex justify-end">
             <button
               type="button"
@@ -295,7 +296,7 @@ export function WorkspaceNotesView({
                 className="w-full rounded-xl border border-line bg-muted px-4 py-3 text-lg font-bold text-strong outline-none focus:border-accent focus:bg-surface"
               />
               <NoteEditor savingNote={savingNote} value={content} onChange={changeContent} placeholder="笔记内容"
-                playbackTime={playbackTime} playerRef={playerRef} canInsertFrame={canInsertFrame} />
+                playbackTime={playbackTime} playerRef={playerRef} canInsertFrame={canInsertFrame} insertionHint={insertionHint} />
             </div>
           ) : (
             <>

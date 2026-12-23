@@ -94,14 +94,14 @@ def bind_request_limiter(limiter: RequestLimiter | None):
 
 
 @contextmanager
-def request_slot(resource: str):
-    limiter = _limiter.get()
+def request_slot(resource: str, *, limiter: RequestLimiter | None = None, wait: bool = True):
+    limiter = limiter or _limiter.get()
     if limiter is None:
         yield
         return
     deadline = time.monotonic() + limiter.acquisition_timeout
     while (lock := limiter.try_acquire(resource)) is None:
-        if time.monotonic() >= deadline:
+        if not wait or time.monotonic() >= deadline:
             raise RequestLimitTimeout(f"Request budget exhausted: {resource}")
         time.sleep(limiter.poll_seconds)
     try:

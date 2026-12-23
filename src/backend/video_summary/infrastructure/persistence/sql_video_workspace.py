@@ -69,6 +69,7 @@ class SqlVideoWorkspace:
         workspace_id: str,
         media_processor: FfmpegMediaProcessor | None = None,
         manual_note_frames_enabled: bool = True,
+        manual_note_capture=None,
         media_preview_enabled: bool = True,
     ) -> None:
         if not workspace_id.strip():
@@ -82,6 +83,7 @@ class SqlVideoWorkspace:
         self._rag_source = SqlRagSourceRepository(session_factory)
         self._media_processor = media_processor or FfmpegMediaProcessor()
         self._manual_note_frames_enabled = manual_note_frames_enabled
+        self._manual_note_capture = manual_note_capture
         self._media_preview_enabled = media_preview_enabled
         self._preview_locks: dict[str, Lock] = {}
         self._preview_locks_guard = Lock()
@@ -361,8 +363,11 @@ class SqlVideoWorkspace:
                 self.save_binary_artifact(video_id=video_id, kind="note_frame", source_path=frame)
 
     def _manual_note_frames(self, series_id: str, video_id: str, content: str) -> str | None:
-        markers = {marker.filename: marker.raw for marker in parse_note_image_markers(content)}
-        missing = {name: raw for name, raw in markers.items()
+        markers = {marker.filename: marker for marker in parse_note_image_markers(content)}
+        if markers and self._manual_note_frames_enabled and self._manual_note_capture is not None:
+            # Hosted sources can require request-scoped access and coordinate with media cleanup.
+            return self._manual_note_capture(self, series_id, video_id, markers)
+        missing = {name: marker.raw for name, marker in markers.items()
                    if self.materialize_artifact(video_id=video_id, kind="note_frame", filename=name) is None}
         if not missing:
             return None

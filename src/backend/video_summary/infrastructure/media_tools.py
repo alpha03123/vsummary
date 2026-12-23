@@ -45,6 +45,30 @@ def _communicate_process(
     return stderr or b""
 
 
+def frame_command(video_path: Path | str, timestamp_seconds: float, output_path: Path) -> list[str]:
+    """Build an input-seeking, single-frame command. Callers own diagnostics for private inputs."""
+    return [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-nostdin",
+        "-y",
+        "-threads",
+        "1",
+        "-ss",
+        f"{timestamp_seconds:.3f}",
+        "-i",
+        str(video_path),
+        "-frames:v",
+        "1",
+        "-update",
+        "1",
+        "-q:v",
+        "3",
+        str(output_path),
+    ]
+
+
 class FfmpegMediaProcessor:
     """对 ffprobe / ffmpeg 命令行的薄封装，配合取消上下文一起使用。"""
 
@@ -167,26 +191,7 @@ class FfmpegMediaProcessor:
         if not _cached_has_video_stream(video_path):
             raise NoVideoFramesError(f"媒体不含可供截图的视频流：{video_path.name}")
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        command = [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-nostdin",
-            "-y",
-            "-threads",
-            "1",
-            "-ss",
-            f"{timestamp_seconds:.3f}",
-            "-i",
-            str(video_path),
-            "-frames:v",
-            "1",
-            "-update",
-            "1",
-            "-q:v",
-            "3",
-            str(output_path),
-        ]
+        command = frame_command(video_path, timestamp_seconds, output_path)
         proc = subprocess.Popen(
             command,
             stdin=subprocess.DEVNULL,

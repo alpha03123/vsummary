@@ -25,6 +25,7 @@ class SqlWorkspaceServicesProvider:
         data_root: Path,
         max_cached_workspaces: int = 64,
         manual_note_frames_enabled: bool = False,
+        manual_note_capture=None,
         media_preview_enabled: bool = True,
     ):
         if max_cached_workspaces < 1:
@@ -34,6 +35,7 @@ class SqlWorkspaceServicesProvider:
         self.data_root = data_root
         self.max_cached_workspaces = max_cached_workspaces
         self.manual_note_frames_enabled = manual_note_frames_enabled
+        self.manual_note_capture = manual_note_capture
         self.media_preview_enabled = media_preview_enabled
         self._container: ApiContainer | None = None
         self._services = OrderedDict()
@@ -64,6 +66,7 @@ class SqlWorkspaceServicesProvider:
                     cache_root=self.data_root / "workspaces" / context.workspace_id,
                     workspace_id=context.workspace_id,
                     manual_note_frames_enabled=self.manual_note_frames_enabled,
+                    manual_note_capture=self.manual_note_capture,
                     media_preview_enabled=self.media_preview_enabled,
                 )
                 services = build_workspace_services(self._container, workspace)

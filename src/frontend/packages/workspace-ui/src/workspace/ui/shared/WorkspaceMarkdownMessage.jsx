@@ -350,7 +350,7 @@ function MarkdownImage({ node: _node, src, alt, title, ...props }) {
     ? Number(title.slice("seek:".length))
     : NaN;
   if (Number.isFinite(seconds)) {
-    return <NoteFrameImage {...props} src={src} alt={alt} seconds={seconds} onSeek={onSeek} onOpenTranscriptAtTime={onOpenTranscriptAtTime} />;
+    return <NoteFrameImage key={src} {...props} src={src} alt={alt} seconds={seconds} onSeek={onSeek} onOpenTranscriptAtTime={onOpenTranscriptAtTime} />;
   }
   return <img {...props} src={src} alt={alt} />;
 }

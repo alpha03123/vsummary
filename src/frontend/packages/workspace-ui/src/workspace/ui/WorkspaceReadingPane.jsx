@@ -420,6 +420,7 @@ export function WorkspaceReadingPane({
                       playbackTime={selectedVideo?.status === "source_missing" ? null : playbackTime}
                       playerRef={playerRef}
                       canInsertFrame={host.features?.noteFrames === true}
+                      insertionHint={host.renderNoteInsertionHint?.({ seriesId: activeSeries?.id, videoId: selectedVideo?.id })}
                       onCreateNote={onCreateNote}
                       onUpdateNote={onUpdateNote}
                       onDeleteNote={onDeleteNote}
