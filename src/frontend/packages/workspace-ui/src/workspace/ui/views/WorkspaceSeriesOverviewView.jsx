@@ -1,7 +1,8 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ExternalLink } from "lucide-react";
 
 import { useWorkspaceRuntime } from "../../../runtime/WorkspaceProvider";
+import { sortVideos } from "../sortVideos";
 import { WorkspaceOverviewContent } from "./WorkspaceOverviewContent";
 import { SeriesDigest } from "./SeriesDigest";
 import { WorkspaceStateBlock } from "../shared/WorkspaceStateBlock";
@@ -74,7 +75,7 @@ export function WorkspaceSeriesOverviewView({ activeSeries, ui, citationFocus, o
   const { host } = useWorkspaceRuntime();
   const [scope, setScope] = useState("all");
   const [expanded, setExpanded] = useState(new Set());
-  const { videos } = activeSeries;
+  const videos = useMemo(() => sortVideos(activeSeries.videos, "episode"), [activeSeries.videos]);
   const selected = videos.find((video) => video.id === scope);
 
   function selectVideo(id) {

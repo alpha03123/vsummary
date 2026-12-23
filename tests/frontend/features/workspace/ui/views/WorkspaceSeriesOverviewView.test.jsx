@@ -48,6 +48,20 @@ function renderView({ loadVideoSummary, citationFocus, api, features }) {
 }
 
 describe("WorkspaceSeriesOverviewView", () => {
+  it("orders both the episode list and scope picker by episode number without loading details", () => {
+    const { refresh, loadVideoSummary } = renderView({ loadVideoSummary: vi.fn() });
+    const videos = [100, 9, 22].map((number) => ({
+      id: String(number), title: `第${number}集`, processed: true,
+    }));
+    refresh({ ...activeSeries, videos });
+    const expected = ["第9集", "第22集", "第100集"];
+    expect(screen.getAllByRole("heading", { level: 3 }).map((row) => row.textContent)).toEqual(expected);
+    expand("选择视频概括");
+    expect(screen.getAllByRole("option").slice(1).map((option) => option.textContent)).toEqual(expected);
+    expect(videos.map((video) => video.id)).toEqual(["100", "9", "22"]);
+    expect(loadVideoSummary).not.toHaveBeenCalled();
+  });
+
   it("does not call digest endpoints for a host without the feature", () => {
     const api = { loadSeriesDigest: vi.fn() };
     renderView({ api });

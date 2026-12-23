@@ -700,8 +700,8 @@ class SqlVideoWorkspace:
                 {"series": series_id}).mappings().all()
         versions = {row["id"]: row["content_version"] for row in rows}
         summaries = [
-            {**_json_object(row["payload"]), "title": row["title"], "episode": index}
-            for index, row in enumerate(rows, 1) if include_summaries and row["content_version"] is not None
+            {**_json_object(row["payload"]), "title": row["title"]}
+            for row in rows if include_summaries and row["content_version"] is not None
         ]
         return SeriesDigestSource(
             title=series["title"], content=series["content"], versions=versions, summaries=summaries,

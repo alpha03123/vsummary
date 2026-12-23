@@ -234,20 +234,54 @@ def test_digest_job_publishes_only_on_success_and_tracks_inputs(generation_clien
     assert client.get(path).json()["content"] == "**Digest** <script>"
 
 
+def test_digest_uses_library_titles_instead_of_upload_positions(stored_video, mysql_sessions):
+    from unittest.mock import AsyncMock, Mock
+    from backend.video_summary.infrastructure.llm.series_digest import generate_series_digest
+    from backend.video_summary.infrastructure.persistence.control_plane_repository import SqlControlPlaneRepository
+    from backend.video_summary.infrastructure.persistence.models import Summary
+
+    workspace, series_id, _ = stored_video
+    control = SqlControlPlaneRepository(mysql_sessions)
+    titles = ["第100集 开放问题", "第38集 应用", "第9集 概念"]
+    for title in titles:
+        video_id = control.create_video(series_id=series_id, title=title, source_kind="local")
+        with mysql_sessions.begin() as session:
+            session.add(Summary(video_id=video_id, content_version=1, title="模型生成的标题", markdown="",
+                                content_format_version=1, payload={"title": "旧标题", "core_problem": "示例问题"}))
+
+    gateway = SimpleNamespace(output_language="auto", acomplete_text=AsyncMock(return_value="摘要"))
+    context = SimpleNamespace(window_tokens=4096, reserved_output_tokens=512, direct_summary_threshold_ratio=0.8)
+    asyncio.run(generate_series_digest(workspace, series_id, gateway, context, Mock()))
+
+    gateway.acomplete_text.assert_awaited_once()
+    records = [json.loads(line) for line in gateway.acomplete_text.await_args.args[0][1]["content"].splitlines()]
+    assert {record["title"] for record in records} == set(titles)
+    assert all("episode" not in record for record in records)
+
+
 def test_digest_reduces_batches_and_stops_before_publishing_on_cancel():
     from unittest.mock import AsyncMock, Mock
     from backend.video_summary.infrastructure.llm.series_digest import generate_series_digest
     from backend.video_summary.generation.usecases.generate_summary import GenerateCancelledError
 
     workspace = Mock()
+    titles = ["第38集 应用", "第9集 概念", "第100集 问题", "第22集 方法", "附录"]
     workspace.series_digest_source.return_value = SimpleNamespace(
-        title="Series", versions={}, summaries=[{"episode": n, "core_problem": "题" * 300} for n in range(5)])
+        title="Series", versions={},
+        summaries=[{"title": title, "core_problem": "题" * 300} for title in titles],
+    )
+    workspace.series_digest_source.return_value.summaries[0]["core_problem"] = "题" * 1200
     gateway = SimpleNamespace(output_language="auto", acomplete_text=AsyncMock(return_value="short"))
     context = SimpleNamespace(window_tokens=1000, reserved_output_tokens=100, direct_summary_threshold_ratio=0.8)
     reporter = Mock()
     asyncio.run(generate_series_digest(workspace, "s", gateway, context, reporter))
     assert gateway.acomplete_text.await_count > 2
-    assert gateway.acomplete_text.await_args.args[0][1]["content"].count("short") >= 2
+    chunks = [call.args[0][1]["content"] for call in gateway.acomplete_text.await_args_list[:-1]]
+    assert sum(titles[0] in chunk for chunk in chunks) > 1
+    assert all(any(title in chunk for title in titles) for chunk in chunks)
+    final_input = gateway.acomplete_text.await_args.args[0][1]["content"]
+    assert final_input.count("short") >= 2
+    assert all(title in final_input for title in titles)
     reporter.raise_if_cancelled.side_effect = [None, GenerateCancelledError("cancelled")]
     with pytest.raises(GenerateCancelledError):
         asyncio.run(generate_series_digest(workspace, "s", gateway, context, reporter))
