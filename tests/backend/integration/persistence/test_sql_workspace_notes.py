@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import select, text
@@ -12,7 +12,7 @@ from backend.video_summary.infrastructure.persistence.models import OutboxEvent
 def test_updating_note_preserves_creation_time_and_persists_new_content(stored_video, mysql_sessions) -> None:
     workspace, series_id, video_id = stored_video
     note = workspace.create_video_note(series_id, video_id, title="Original", content="Original content", source="manual")
-    original_time = datetime(2020, 1, 1)
+    original_time = datetime(2020, 1, 1, tzinfo=timezone.utc)
     with mysql_sessions.begin() as session:
         session.execute(text("UPDATE notes SET created_at=:created WHERE id=:id"), {"id": note.id, "created": original_time})
 

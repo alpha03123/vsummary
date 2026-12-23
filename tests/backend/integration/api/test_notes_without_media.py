@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta
+
 from fastapi.testclient import TestClient
 
 from backend.video_summary.library.usecases import ListVideoLibrary
@@ -59,7 +61,13 @@ def test_manual_frames_are_reused_across_edits_and_summary_refresh(stored_video,
     response = client.put(url, json={"title": "光线", "content": edited})
     assert response.status_code == 200 and not response.json()["frame_warning"]
     assert calls == [62.125, 125]
-    assert client.get(f"/api/series/{series_id}/notes").json()["videos"][0]["notes"][0]["content"] == edited
+    global_note = client.get(f"/api/series/{series_id}/notes").json()["videos"][0]["notes"][0]
+    video_note = client.get(base + "/notes").json()["notes"][0]
+    assert global_note["content"] == edited
+    assert datetime.fromisoformat(created.json()["created_at"]).utcoffset() == timedelta(0)
+    for note in (response.json(), global_note, video_note):
+        assert note["created_at"] == created.json()["created_at"]
+        assert note["updated_at"] == response.json()["updated_at"]
     workspace.clear_generated_artifacts(video_id)
     workspace.get_video_source(series_id, video_id).source_path.unlink()
     assert client.get(base + "/frames/62.125.jpg").content == b"frame 62.125"

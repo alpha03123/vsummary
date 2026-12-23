@@ -15,6 +15,29 @@ const note = {
 };
 
 describe("WorkspaceNotesView", () => {
+  it("keeps in-progress notes scoped to the video across panel changes and clears saved edits", async () => {
+    const update = vi.fn().mockResolvedValue(note);
+    const view = (videoId) => <WorkspaceNotesView key={videoId} notes={{ notes: [note] }}
+      noteImageContext={{ seriesId: "series", videoId }} onUpdateNote={update} playbackTime={12} />;
+    const { rerender } = render(view("a"));
+    fireEvent.click(screen.getByText("记笔记"));
+    fireEvent.click(screen.getByText("插入当前时间"));
+    rerender(view("b"));
+    fireEvent.click(screen.getByText(note.title));
+    fireEvent.click(screen.getByTitle("编辑"));
+    fireEvent.change(screen.getByPlaceholderText("笔记内容"), { target: { value: "changed" } });
+    rerender(null);
+    rerender(view("a"));
+    expect(screen.getByPlaceholderText("记录重要细节、结论或待办事项...")).toHaveValue("[[TIME:00:12]] ");
+    rerender(view("b"));
+    expect(screen.getByPlaceholderText("笔记内容")).toHaveValue("changed");
+    await act(() => fireEvent.click(screen.getByText("保存修改")));
+    expect(update).toHaveBeenCalledWith(note.id, { title: note.title, content: "changed" });
+    rerender(null);
+    rerender(view("b"));
+    expect(screen.queryByPlaceholderText("笔记内容")).toBeNull();
+  });
+
   it("inserts at the selection, reads the exact playhead and leaves the caret after the marker", () => {
     const save = vi.fn();
     render(<WorkspaceNotesView notes={{ notes: [] }} onCreateNote={save}

@@ -1285,7 +1285,15 @@ class SqlVideoWorkspace:
             if title is None:
                 return None
             rows = session.execute(text("SELECT id,title,content,source,created_at,updated_at FROM notes WHERE video_id=:video AND deleted_at IS NULL AND source='manual' ORDER BY updated_at DESC"), {"video": video_id}).mappings().all()
-        return VideoNotesDTO(series_id=series_id, video_id=video_id, title=title, notes=[VideoNoteDTO(id=row["id"], title=row["title"], content=row["content"], source=row["source"], created_at=row["created_at"].isoformat(), updated_at=row["updated_at"].isoformat()) for row in rows])
+        return VideoNotesDTO(series_id=series_id, video_id=video_id, title=title, notes=[self._stored_note(row) for row in rows])
+
+    @staticmethod
+    def _stored_note(row) -> VideoNoteDTO:
+        return VideoNoteDTO(
+            id=row["id"], title=row["title"], content=row["content"], source=row["source"],
+            created_at=row["created_at"].replace(tzinfo=timezone.utc).isoformat(),
+            updated_at=row["updated_at"].replace(tzinfo=timezone.utc).isoformat(),
+        )
 
     def get_series_notes(self, series_id: str) -> list[VideoNotesDTO] | None:
         """Manual notes of every video in a series, one query; `None` when the series does not exist."""
@@ -1301,8 +1309,7 @@ class SqlVideoWorkspace:
         grouped: dict[str, VideoNotesDTO] = {}
         for row in rows:
             entry = grouped.setdefault(row["video_id"], VideoNotesDTO(series_id=series_id, video_id=row["video_id"], title=row["video_title"], notes=[]))
-            entry.notes.append(VideoNoteDTO(id=row["id"], title=row["title"], content=row["content"], source=row["source"],
-                created_at=row["created_at"].isoformat(), updated_at=row["updated_at"].isoformat()))
+            entry.notes.append(self._stored_note(row))
         return list(grouped.values())
 
     def create_video_note(self, series_id: str, video_id: str, *, title: str, content: str, source: str) -> VideoNoteDTO | None:
@@ -1310,7 +1317,7 @@ class SqlVideoWorkspace:
             raise ValueError("Invalid note payload.")
         if self.get_video_title(series_id, video_id) is None:
             return None
-        note_id, now = new_ulid(), datetime.now(timezone.utc)
+        note_id, now = new_ulid(), datetime.now(timezone.utc).replace(microsecond=0)
         with self._sessions.begin() as session:
             require_execution_lease(session, self._workspace_id)
             session.execute(text("INSERT INTO notes (id,video_id,title,content,source,row_version,created_at,updated_at) VALUES (:id,:video,:title,:content,:source,1,:now,:now)"), {"id": note_id, "video": video_id, "title": title.strip(), "content": content.strip(), "source": source, "now": now})
@@ -1331,7 +1338,7 @@ class SqlVideoWorkspace:
     def update_video_note(self, series_id: str, video_id: str, note_id: str, *, title: str, content: str) -> VideoNoteDTO | None:
         if not title.strip() or not content.strip() or self.get_video_title(series_id, video_id) is None:
             return None
-        now = datetime.now(timezone.utc)
+        now = datetime.now(timezone.utc).replace(microsecond=0)
         with self._sessions.begin() as session:
             require_execution_lease(session, self._workspace_id)
             result = session.execute(text("UPDATE notes SET title=:title,content=:content,row_version=row_version+1,updated_at=:now WHERE id=:id AND video_id=:video AND deleted_at IS NULL"), {"id": note_id, "video": video_id, "title": title.strip(), "content": content.strip(), "now": now})
@@ -1352,7 +1359,7 @@ class SqlVideoWorkspace:
             )
         self._refresh_rag(series_id, video_id)
         return VideoNoteDTO(id=note_id, title=title.strip(), content=content.strip(), source="manual",
-                            created_at=created_at.isoformat(), updated_at=now.isoformat(),
+                            created_at=created_at.replace(tzinfo=timezone.utc).isoformat(), updated_at=now.isoformat(),
                             frame_warning=self._manual_note_frames(series_id, video_id, content))
 
     def delete_video_note(self, series_id: str, video_id: str, note_id: str) -> bool | None:

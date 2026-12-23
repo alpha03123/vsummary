@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { LoaderCircle, PencilLine, Trash2, Plus, Calendar, Clock, Camera } from "lucide-react";
 
+import { useNoteDraft } from "../../../runtime/WorkspaceProvider";
+import { buildVideoKey } from "../../model/workspaceControllerUtils";
 import { formatTimestamp } from "../../../shared/lib/time";
 import { WorkspaceStateBlock } from "../shared/WorkspaceStateBlock";
 import { WorkspaceBackButton } from "../shared/WorkspaceBackButton";
@@ -118,64 +120,48 @@ export function WorkspaceNotesView({
   noteImageContext = null,
   onSeek,
 }) {
-  const [viewState, setViewState] = useState("list"); // "list" | "create" | "detail"
-  const [selectedNoteId, setSelectedNoteId] = useState(null);
-
-  // 新建笔记状态
-  const [draftTitle, setDraftTitle] = useState("");
-  const [draftContent, setDraftContent] = useState("");
-
-  // 编辑笔记状态 (在详情页内编辑)
-  const [isEditing, setIsEditing] = useState(false);
-  const [editingTitle, setEditingTitle] = useState("");
-  const [editingContent, setEditingContent] = useState("");
+  const videoKey = buildVideoKey(noteImageContext?.seriesId, noteImageContext?.videoId);
+  const creating = useNoteDraft(videoKey);
+  const editing = useNoteDraft(`edit:${videoKey}`);
+  const [viewState, setViewState] = useState(() => editing[0] ? "detail" : creating[0] ? "create" : "list");
+  const [selectedNoteId, setSelectedNoteId] = useState(editing[0]?.id ?? null);
+  const [draft, setDraft] = viewState === "detail" ? editing : creating;
   const [pendingDeleteNoteId, setPendingDeleteNoteId] = useState(null);
-
   const selectedNote = notes?.notes?.find((n) => n.id === selectedNoteId);
+  const isEditing = Boolean(selectedNoteId && draft?.id === selectedNoteId);
+  const title = draft?.title ?? "";
+  const content = draft?.content ?? "";
+  const canSave = !savingNote && title.trim() && content.trim();
 
-  async function handleCreateNote() {
-    if (!draftTitle.trim() || !draftContent.trim() || savingNote) {
-      return;
-    }
-    const created = await onCreateNote({
-      title: draftTitle,
-      content: draftContent,
-      source: "manual",
-    });
-    if (!created) return;
-    setDraftTitle("");
-    setDraftContent("");
-    setViewState("list");
+  function changeTitle(event) {
+    setDraft({ ...draft, title: event.target.value });
+  }
+
+  function changeContent(value) {
+    setDraft({ ...draft, content: value });
+  }
+
+  async function saveNote() {
+    if (!canSave) return;
+    const saved = isEditing
+      ? await onUpdateNote(selectedNoteId, { title, content })
+      : await onCreateNote({ title, content, source: "manual" });
+    if (!saved) return;
+    setDraft(null);
+    if (!isEditing) setViewState("list");
   }
 
   function openDetail(note) {
     setSelectedNoteId(note.id);
     setViewState("detail");
-    setIsEditing(false);
   }
 
   function handleStartEdit() {
-    if (!selectedNote) return;
-    setIsEditing(true);
-    setEditingTitle(selectedNote.title);
-    setEditingContent(selectedNote.content);
+    setDraft({ id: selectedNote.id, title: selectedNote.title, content: selectedNote.content });
   }
 
   function handleCancelEdit() {
-    setIsEditing(false);
-    setEditingTitle("");
-    setEditingContent("");
-  }
-
-  async function handleSaveEdit() {
-    if (!selectedNoteId || !editingTitle.trim() || !editingContent.trim() || savingNote) {
-      return;
-    }
-    const updated = await onUpdateNote(selectedNoteId, {
-      title: editingTitle,
-      content: editingContent,
-    });
-    if (updated) setIsEditing(false);
+    setDraft(null);
   }
 
   function handleDeleteNote(id) {
@@ -223,19 +209,19 @@ export function WorkspaceNotesView({
         <section className="rounded-3xl border border-line/80 bg-surface p-4 @[480px]:p-6 shadow-sm">
           <input
             disabled={savingNote}
-            value={draftTitle}
-            onChange={(event) => setDraftTitle(event.target.value)}
+            value={title}
+            onChange={changeTitle}
             placeholder="输入标题..."
             className="w-full bg-transparent text-xl font-bold text-strong placeholder:text-ghost outline-none transition focus:placeholder:text-ghost"
           />
           <div className="my-4 h-px w-full bg-soft" />
-          <NoteEditor savingNote={savingNote} value={draftContent} onChange={setDraftContent} placeholder="记录重要细节、结论或待办事项..."
+          <NoteEditor savingNote={savingNote} value={content} onChange={changeContent} placeholder="记录重要细节、结论或待办事项..."
             playbackTime={playbackTime} playerRef={playerRef} canInsertFrame={canInsertFrame} />
           <div className="mt-6 flex justify-end">
             <button
               type="button"
-              onClick={handleCreateNote}
-              disabled={savingNote || !draftTitle.trim() || !draftContent.trim()}
+              onClick={saveNote}
+              disabled={!canSave}
               className="inline-flex items-center justify-center gap-2 rounded-full bg-inverse px-6 py-2.5 text-sm font-semibold text-on-accent transition hover:bg-accent hover:shadow-md hover:shadow-accent/20 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-accent dark:hover:text-strong"
             >
               {savingNote ? <LoaderCircle size={16} className="animate-spin" /> : <PencilLine size={16} />}
@@ -253,7 +239,7 @@ export function WorkspaceNotesView({
       <div className="flex h-full flex-col gap-4 animate-in fade-in slide-in-from-right-4 duration-300">
         <div className="flex items-center justify-between px-2">
           <WorkspaceBackButton
-            onClick={() => { setViewState("list"); setIsEditing(false); }}
+            onClick={() => { setViewState("list"); handleCancelEdit(); }}
             label="返回列表"
             variant="chevron"
             className="text-sm"
@@ -268,8 +254,8 @@ export function WorkspaceNotesView({
                   取消
                 </button>
                 <button
-                  onClick={handleSaveEdit}
-                  disabled={savingNote || !editingTitle.trim() || !editingContent.trim()}
+                  onClick={saveNote}
+                  disabled={!canSave}
                   className="rounded-full bg-inverse px-4 py-1.5 text-xs font-bold text-on-accent transition hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   保存修改
@@ -303,12 +289,12 @@ export function WorkspaceNotesView({
             <div className="flex flex-col gap-4">
               <input
                 disabled={savingNote}
-                value={editingTitle}
-                onChange={(e) => setEditingTitle(e.target.value)}
+                value={title}
+                onChange={changeTitle}
                 placeholder="笔记标题"
                 className="w-full rounded-xl border border-line bg-muted px-4 py-3 text-lg font-bold text-strong outline-none focus:border-accent focus:bg-surface"
               />
-              <NoteEditor savingNote={savingNote} value={editingContent} onChange={setEditingContent} placeholder="笔记内容"
+              <NoteEditor savingNote={savingNote} value={content} onChange={changeContent} placeholder="笔记内容"
                 playbackTime={playbackTime} playerRef={playerRef} canInsertFrame={canInsertFrame} />
             </div>
           ) : (
