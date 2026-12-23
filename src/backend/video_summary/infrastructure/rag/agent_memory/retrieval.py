@@ -189,11 +189,14 @@ class SeriesRetrievalService:
             self._write_series_signature(series_id)
             self.invalidate()
 
+    def _profile_matches(self, index_dir: Path) -> bool:
+        profile = index_dir / "embedding-profile.json"
+        return profile.is_file() and json.loads(profile.read_text(encoding="utf-8")) == self._embedding_profile
+
     def refresh_incremental(self, source_dir: Path, changes, *, progress=None, check_cancelled=None) -> None:
         """Clone the published snapshot and embed only changed video content."""
         with self._index_lock:
-            source_profile = json.loads((source_dir / "embedding-profile.json").read_text(encoding="utf-8"))
-            if source_profile != self._embedding_profile or not _table_exists(str(source_dir), INDEX_TABLE_NAME):
+            if not self._profile_matches(source_dir) or not _table_exists(str(source_dir), INDEX_TABLE_NAME):
                 self._rebuild_index()
                 return
             signatures = _read_signature_file(str(source_dir), INDEX_TABLE_NAME)
@@ -448,8 +451,7 @@ class SeriesRetrievalService:
                 self._schedule_refresh()
                 raise RuntimeError("RAG index is not ready; refresh has been queued.")
             self._db_uri = str(location)
-            profile_path = Path(self._db_uri) / "embedding-profile.json"
-            if not profile_path.exists() or json.loads(profile_path.read_text(encoding="utf-8")) != self._embedding_profile:
+            if not self._profile_matches(Path(self._db_uri)):
                 self._schedule_refresh()
                 raise RuntimeError("RAG embedding profile changed; index refresh has been queued.")
             loaded = self._try_load_existing_index()

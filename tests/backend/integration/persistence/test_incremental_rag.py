@@ -21,6 +21,16 @@ def _rows(path):
     return lancedb.connect(str(path)).open_table(INDEX_TABLE_NAME).to_arrow().to_pylist()
 
 
+def test_delta_rebuilds_all_notes_when_the_published_cache_is_missing(stored_video, tmp_path):
+    workspace, series_id, video_id = stored_video
+    workspace.create_video_note(series_id, video_id, title="Note", content="uncached note", source="manual")
+    target = tmp_path / "new"
+    service = SeriesRetrievalService(workspace=workspace, db_uri=str(target), embed_model=MockEmbedding(embed_dim=32))
+    service.refresh_incremental(tmp_path / "missing", [])
+    assert any("uncached note" in row["text"] for row in _rows(target))
+    assert (target / "embedding-profile.json").is_file()
+
+
 def test_delta_reuses_other_vectors_and_keeps_previous_snapshot(stored_video, mysql_sessions, tmp_path):
     workspace, series_id, video_id = stored_video
     other = SqlControlPlaneRepository(mysql_sessions).create_video(series_id=series_id,title='BETA',source_kind='local')
