@@ -11,6 +11,7 @@ from threading import Event, Lock, Thread
 from typing import Protocol
 from uuid import uuid4
 from backend.core.context import WorkspaceContext
+from backend.shared.llm.litellm_gateway import close_loop_clients
 from backend.core.errors import TemporaryServiceError, UserVisibleError
 from backend.core.request_context import bind_workspace_context
 from backend.core.preferences import bind_user_preferences
@@ -223,7 +224,7 @@ class SqlJobWorker:
                         claim = self._repository.claim(worker_id=worker_id,
                             lease_seconds=self._options.lease_seconds, operations=self._options.operation_filter)
                         if claim is not None:
-                            asyncio.run(self._execute(claim))
+                            asyncio.run(self._run_claim(claim))
                         if self._maintenance is None:
                             self._repository.retry_accounting()
                     if claim is None:
@@ -233,6 +234,12 @@ class SqlJobWorker:
                 except Exception:
                     LOGGER.exception("worker cycle failed")
                     retire.wait(self._options.poll_seconds)
+
+    async def _run_claim(self, claim: ClaimedJob) -> None:
+        try:
+            await self._execute(claim)
+        finally:
+            await close_loop_clients()
 
     async def _execute(self, claim: ClaimedJob) -> None:
         identity = claim.request_payload.get("_execution_context", {})

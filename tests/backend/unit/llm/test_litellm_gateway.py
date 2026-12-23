@@ -15,6 +15,26 @@ from backend.agent_graph.query.models import SeriesAnswerPayload
 from backend.video_summary.generation import SummaryPayload
 
 
+def test_worker_cleanup_closes_only_the_current_loops_clients():
+    from litellm import in_memory_llm_clients_cache as cache
+    from openai import AsyncOpenAI
+    from backend.shared.llm.litellm_gateway import close_loop_clients
+
+    async def register():
+        client = AsyncOpenAI(api_key="unused")
+        cache.set_cache("worker-client", client)
+        return client
+
+    with asyncio.Runner() as first, asyncio.Runner() as second:
+        a = first.run(register())
+        b = second.run(register())
+        first.run(close_loop_clients())
+        assert a.is_closed() and a not in cache.cache_dict.values()
+        assert not b.is_closed() and b in cache.cache_dict.values()
+        second.run(close_loop_clients())
+        assert b.is_closed() and b not in cache.cache_dict.values()
+
+
 class LiteLLMCompletionGatewayStructuredModeTests(unittest.TestCase):
     def setUp(self) -> None:
         clear_structured_mode_cache()

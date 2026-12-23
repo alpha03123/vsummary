@@ -19,6 +19,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from datetime import datetime, timezone
 import hashlib
 import json
+import sys
 from time import perf_counter
 from threading import Lock
 from typing import Any, TypeVar
@@ -759,6 +760,22 @@ def _load_litellm_completion() -> CompletionFn:
     except ModuleNotFoundError as error:
         raise RuntimeError("缺少 litellm 依赖，无法调用模型。") from error
     return completion
+
+
+async def close_loop_clients() -> None:
+    """Release LiteLLM clients before their owning event loop shuts down."""
+    if "litellm" not in sys.modules:
+        return
+    from litellm import in_memory_llm_clients_cache as cache
+    from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
+    from openai import AsyncOpenAI
+
+    # LiteLLM 1.74 scopes lookups by loop, but deletion takes the full stored key.
+    suffix = cache.update_cache_key_with_event_loop("")
+    for key, client in cache.cache_dict.copy().items():
+        if key.endswith(suffix) and isinstance(client, (AsyncOpenAI, AsyncHTTPHandler)):
+            cache.delete_cache(key)
+            await client.close()
 
 
 def _load_litellm_acompletion() -> AsyncCompletionFn:
