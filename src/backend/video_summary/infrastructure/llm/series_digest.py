@@ -63,7 +63,8 @@ async def generate_series_digest(workspace, series_id: str, gateway, context, re
     language = build_output_language_rule(gateway.output_language)
     attribution = "来源只用视频标题或标题中的集数，不按顺序编号。"
     instruction = (
-        f"简明写出《{source.title}》整个系列的重点，不逐集复述。可注明来源。"
+        f"用一句话概括《{source.title}》的主线，再按主题合并多集要点，说明它们之间的联系。"
+        "不要每集写一段，不罗列细节。只依据材料，简短标注出处。"
         + attribution + "直接输出 Markdown 正文。" + language
     )
     batch_instruction = "简明归纳本批资料，保留各重点对应的来源。" + attribution + language

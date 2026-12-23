@@ -20,7 +20,7 @@ const activeSeries = {
 function createSummary(title) {
   return {
     title,
-    core_problem: "核心问题",
+    core_problem: title,
     key_takeaways: ["关键结论"],
     chapters: [
       {
@@ -103,6 +103,7 @@ describe("WorkspaceSeriesOverviewView", () => {
     expect(loadVideoSummary).not.toHaveBeenCalled();
     expand("第一讲");
     await screen.findByText("video-1");
+    expect(screen.getByRole("button", { name: "第一讲" })).toHaveAttribute("aria-expanded", "true");
     expect(loadVideoSummary).toHaveBeenCalledTimes(1);
     expand("第二讲");
     await screen.findByText("video-2");

@@ -44,7 +44,7 @@ function Episode({ seriesId, video, ui, expanded, onToggle, onOpen, citationFocu
             className="flex w-full items-center gap-2 py-4 text-left text-strong enabled:hover:text-accent">
             {processed && <ChevronDown size={16} className={`shrink-0 text-faint transition-transform ${expanded ? "" : "-rotate-90"}`} />}
             <span className="min-w-0">
-              <span className="block truncate font-semibold">{(expanded && current?.summary?.title) || video.title}</span>
+              <span className="block truncate font-semibold">{video.title}</span>
               {!expanded && (video.coreProblem || !processed) && (
                 <span className="mt-1 block truncate text-sm text-subtle">
                   {processed ? video.coreProblem : "尚未生成 AI 概括"}
