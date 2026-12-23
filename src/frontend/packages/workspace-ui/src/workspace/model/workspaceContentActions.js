@@ -719,6 +719,7 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
         videoTitle: selectedVideo.title,
         note: createdNote,
       });
+      return createdNote;
     } catch (error) {
       dispatch({
         type: "load_failed",
@@ -781,6 +782,7 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
         content: note.content,
       });
       dispatch({ type: "note_updated", note: updatedNote });
+      return updatedNote;
     } catch (error) {
       dispatch({
         type: "load_failed",

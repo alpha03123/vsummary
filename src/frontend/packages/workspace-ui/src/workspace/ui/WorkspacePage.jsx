@@ -119,6 +119,7 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
   const [deletePending, setDeletePending] = useState(false);
   const [pendingRename, setPendingRename] = useState(null);
   const [renamePending, setRenamePending] = useState(false);
+  const playerRef = useRef(null);
   const [playbackTime, setPlaybackTime] = useState(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [previewSubtitlesEnabled, setPreviewSubtitlesEnabled] = useSubtitleEnabledPreference(state.preferenceStorage);
@@ -194,6 +195,12 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
     setFollowOverviewPlayback(false);
   }, [selectedVideoKey]);
 
+  const previewOpen = getStudioPanelIds(layout.studioLayout)
+    .some((id) => (layout.panelTools[id] ?? getPanelType(id)) === "preview");
+  useEffect(() => {
+    if (!previewOpen) setPlaybackTime(null);
+  }, [previewOpen]);
+
   // A seek that asks to be seen (a study-plan segment) opens the player when no preview panel is
   // showing; hosts without media preview jump the AI summary to that time instead.
   // Other seeks (timestamps, citations) jump the AI summary when no player is showing.
@@ -204,7 +211,7 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
       return;
     }
     const panelIds = getStudioPanelIds(layout.studioLayout);
-    if (panelIds.some((panelId) => (layout.panelTools[panelId] ?? getPanelType(panelId)) === "preview")) return;
+    if (previewOpen) return;
     if (playerSeekRequest.reveal) {
       openStudioPanel("preview", "row", panelIds[0] ?? null);
     } else if (Number.isFinite(playerSeekRequest.seconds)) {
@@ -384,6 +391,8 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
             playerSeekRequest={playerSeekRequest}
             videoSourceType={selectedVideo?.sourceType}
             resumeSeconds={resumeSeconds}
+            playerRef={playerRef}
+            onReady={setPlaybackTime}
             onTimeUpdate={handlePlaybackTime}
             onPlaybackEnded={clearProgress}
             preferenceStorage={state.preferenceStorage}
@@ -420,7 +429,7 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
     if (toolId === "series-overview" || toolId === "series-mindmap" || toolId === "series-notes" || toolId === "series-study-plan") {
       return <WorkspaceVideoScopePane page={page} panelToolId={toolId} onPanelSelectTool={(nextTool) => setPanelTool(panelId, nextTool)} onOpenVideoTool={openVideoTool} embeddedInStudioPanel />;
     }
-    return <WorkspaceVideoScopePane page={page} panelToolId={toolId} onPanelSelectTool={(nextTool) => setPanelTool(panelId, nextTool)} embeddedInStudioPanel onOpenSeriesStudyPlan={openSeriesStudyPlan} playbackTime={playbackTime} followOverviewPlayback={followOverviewPlayback} onFollowOverviewPlaybackChange={setFollowOverviewPlayback} />;
+    return <WorkspaceVideoScopePane page={page} panelToolId={toolId} onPanelSelectTool={(nextTool) => setPanelTool(panelId, nextTool)} embeddedInStudioPanel onOpenSeriesStudyPlan={openSeriesStudyPlan} playbackTime={previewOpen ? playbackTime : null} playerRef={playerRef} followOverviewPlayback={followOverviewPlayback} onFollowOverviewPlaybackChange={setFollowOverviewPlayback} />;
   }
 
   function renderPanelActions(panelId, toolId) {

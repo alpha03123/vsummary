@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { LoaderCircle, PencilLine, Trash2, Plus, Calendar } from "lucide-react";
+import { useRef, useState } from "react";
+import { LoaderCircle, PencilLine, Trash2, Plus, Calendar, Clock, Camera } from "lucide-react";
 
+import { formatTimestamp } from "../../../shared/lib/time";
 import { WorkspaceStateBlock } from "../shared/WorkspaceStateBlock";
 import { WorkspaceBackButton } from "../shared/WorkspaceBackButton";
 import { WorkspaceConfirmDialog } from "../shared/WorkspaceConfirmDialog";
@@ -21,6 +22,51 @@ export function formatNoteTimestamp(value) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+function NoteEditor({ savingNote, value, onChange, playbackTime, playerRef, canInsertFrame, placeholder }) {
+  const editor = useRef(null);
+  const ready = Number.isFinite(playbackTime);
+  const [feedback, setFeedback] = useState("");
+
+  function insert(kind) {
+    const field = editor.current;
+    const time = playerRef?.current?.currentTime ?? playbackTime;
+    const seconds = Math.round(time * 1000) / 1000;
+    const fraction = String(seconds).split(".")[1];
+    const label = formatTimestamp(seconds) + (fraction ? "." + fraction : "");
+    const marker = `[[${kind}:${label}]]`;
+    const text = kind === "IMG" ? `\n\n${marker}\n\n` : marker + " ";
+    field.setRangeText(text, field.selectionStart, field.selectionEnd, "end");
+    onChange(field.value);
+    field.focus();
+    setFeedback(kind === "IMG" ? `已插入 ${label} 的画面，保存时截取。` : `已插入时间 ${label}，保存后可点击跳转。`);
+  }
+
+  const button = "inline-flex items-center gap-1.5 rounded-lg bg-soft px-2.5 py-2 text-xs font-medium text-body enabled:hover:text-accent disabled:cursor-not-allowed disabled:opacity-50";
+  return (
+    <fieldset disabled={savingNote} className="min-w-0 space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={button} disabled={!ready} onClick={() => insert("TIME")}>
+          <Clock size={14} />插入当前时间
+        </button>
+        {canInsertFrame && <button type="button" className={button} disabled={!ready} onClick={() => insert("IMG")}>
+          <Camera size={14} />插入当前画面
+        </button>}
+        {ready && <span className="text-xs tabular-nums text-subtle">{formatTimestamp(playbackTime)}</span>}
+      </div>
+      <p role="status" className="text-xs leading-5 text-subtle">
+        {!ready ? "打开视频预览并等待播放器就绪后即可插入。" : feedback || "内容会插入光标所在位置。"}
+      </p>
+      <textarea ref={editor} value={value} placeholder={placeholder}
+        onChange={(event) => { setFeedback(""); onChange(event.target.value); }}
+        className="min-h-[240px] w-full rounded-xl border border-line bg-muted px-4 py-3 text-sm leading-7 text-strong outline-none focus:border-accent focus:bg-surface" />
+    </fieldset>
+  );
+}
+
+function FrameWarning({ note }) {
+  return note.frameWarning ? <p role="alert" className="mt-3 text-sm text-warning">{note.frameWarning}</p> : null;
+}
+
 function NoteListItem({ note, onOpen }) {
   const pending = note.pending === true;
   return (
@@ -39,8 +85,9 @@ function NoteListItem({ note, onOpen }) {
         </span>
       </div>
       <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-subtle">
-        {note.content}
+        {note.content.replace(/\[\[(TIME|IMG):([\d:.]+)\]\]/g, (_, kind, time) => kind === "IMG" ? `〔画面 ${time}〕` : time)}
       </p>
+      <FrameWarning note={note} />
       <div className="mt-4 flex items-center text-xs font-medium text-faint">
         {pending ? (
           <>
@@ -65,6 +112,9 @@ export function WorkspaceNotesView({
   onCreateNote,
   onUpdateNote,
   onDeleteNote,
+  playbackTime,
+  playerRef,
+  canInsertFrame,
   noteImageContext = null,
   onSeek,
 }) {
@@ -83,15 +133,16 @@ export function WorkspaceNotesView({
 
   const selectedNote = notes?.notes?.find((n) => n.id === selectedNoteId);
 
-  function handleCreateNote() {
+  async function handleCreateNote() {
     if (!draftTitle.trim() || !draftContent.trim() || savingNote) {
       return;
     }
-    onCreateNote({
+    const created = await onCreateNote({
       title: draftTitle,
       content: draftContent,
       source: "manual",
     });
+    if (!created) return;
     setDraftTitle("");
     setDraftContent("");
     setViewState("list");
@@ -116,15 +167,15 @@ export function WorkspaceNotesView({
     setEditingContent("");
   }
 
-  function handleSaveEdit() {
+  async function handleSaveEdit() {
     if (!selectedNoteId || !editingTitle.trim() || !editingContent.trim() || savingNote) {
       return;
     }
-    onUpdateNote(selectedNoteId, {
+    const updated = await onUpdateNote(selectedNoteId, {
       title: editingTitle,
       content: editingContent,
     });
-    setIsEditing(false);
+    if (updated) setIsEditing(false);
   }
 
   function handleDeleteNote(id) {
@@ -169,20 +220,17 @@ export function WorkspaceNotesView({
           <div className="w-[88px]" /> {/* 占位符以居中标题 */}
         </div>
         
-        <section className="rounded-3xl border border-line/80 bg-surface p-6 shadow-sm">
+        <section className="rounded-3xl border border-line/80 bg-surface p-4 @[480px]:p-6 shadow-sm">
           <input
+            disabled={savingNote}
             value={draftTitle}
             onChange={(event) => setDraftTitle(event.target.value)}
             placeholder="输入标题..."
             className="w-full bg-transparent text-xl font-bold text-strong placeholder:text-ghost outline-none transition focus:placeholder:text-ghost"
           />
           <div className="my-4 h-px w-full bg-soft" />
-          <textarea
-            value={draftContent}
-            onChange={(event) => setDraftContent(event.target.value)}
-            placeholder="记录重要细节、结论或待办事项..."
-            className="min-h-[240px] w-full resize-none bg-transparent text-sm leading-relaxed text-body placeholder:text-ghost/80 outline-none"
-          />
+          <NoteEditor savingNote={savingNote} value={draftContent} onChange={setDraftContent} placeholder="记录重要细节、结论或待办事项..."
+            playbackTime={playbackTime} playerRef={playerRef} canInsertFrame={canInsertFrame} />
           <div className="mt-6 flex justify-end">
             <button
               type="button"
@@ -250,21 +298,18 @@ export function WorkspaceNotesView({
           </div>
         </div>
 
-        <article className="rounded-3xl border border-line/80 bg-surface p-6 shadow-sm">
+        <article className="rounded-3xl border border-line/80 bg-surface p-4 @[480px]:p-6 shadow-sm">
           {isEditing ? (
             <div className="flex flex-col gap-4">
               <input
+                disabled={savingNote}
                 value={editingTitle}
                 onChange={(e) => setEditingTitle(e.target.value)}
                 placeholder="笔记标题"
                 className="w-full rounded-xl border border-line bg-muted px-4 py-3 text-lg font-bold text-strong outline-none focus:border-accent focus:bg-surface"
               />
-              <textarea
-                value={editingContent}
-                onChange={(e) => setEditingContent(e.target.value)}
-                placeholder="笔记内容"
-                className="min-h-[240px] w-full rounded-xl border border-line bg-muted px-4 py-3 text-sm leading-relaxed text-strong outline-none focus:border-accent focus:bg-surface"
-              />
+              <NoteEditor savingNote={savingNote} value={editingContent} onChange={setEditingContent} placeholder="笔记内容"
+                playbackTime={playbackTime} playerRef={playerRef} canInsertFrame={canInsertFrame} />
             </div>
           ) : (
             <>
@@ -277,9 +322,10 @@ export function WorkspaceNotesView({
                   {selectedNote.updatedAt !== selectedNote.createdAt && " (已编辑)"}
                 </span>
               </div>
+              <FrameWarning note={selectedNote} />
               <h1 className="mt-4 text-2xl font-bold text-strong">{selectedNote.title}</h1>
               <div className="my-5 h-px w-full bg-soft" />
-              <div className="markdown-body mt-2 text-sm text-body">
+              <div className="markdown-body mt-2 text-sm text-body [&>div]:gap-0">
                 <WorkspaceMarkdownMessage content={selectedNote.content} noteImageContext={noteImageContext} onSeek={onSeek} />
               </div>
             </>

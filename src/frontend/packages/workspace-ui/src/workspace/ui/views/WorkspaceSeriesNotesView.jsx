@@ -11,7 +11,7 @@ import { formatNoteTimestamp } from "./WorkspaceNotesView";
  * Read-only roll-up of the manual notes written under each video of a series.
  * Editing stays in the single-video notes panel; each section links back to it.
  */
-export function WorkspaceSeriesNotesView({ activeSeries, onOpenVideoNotes }) {
+export function WorkspaceSeriesNotesView({ activeSeries, onOpenVideoNotes, onSeek }) {
   const { api } = useWorkspaceRuntime();
   const seriesId = activeSeries?.id;
   const [state, setState] = useState({ seriesId: null, notesByVideoId: {}, loading: true, error: "" });
@@ -105,6 +105,7 @@ export function WorkspaceSeriesNotesView({ activeSeries, onOpenVideoNotes }) {
               <div className="markdown-body mt-3 text-sm text-body">
                 <WorkspaceMarkdownMessage
                   content={note.content}
+                  onSeek={(request) => onSeek(video.id, request)}
                   noteImageContext={{ seriesId, videoId: video.id, durationSeconds: Number.POSITIVE_INFINITY }}
                 />
               </div>

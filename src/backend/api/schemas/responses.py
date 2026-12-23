@@ -382,6 +382,7 @@ class VideoNoteResponse(BaseModel):
     source: str
     created_at: str
     updated_at: str
+    frame_warning: str | None = None
 
     @classmethod
     def from_model(cls, note: VideoNoteDTO) -> "VideoNoteResponse":
@@ -400,6 +401,7 @@ class VideoNoteResponse(BaseModel):
             source=note.source,
             created_at=note.created_at,
             updated_at=note.updated_at,
+            frame_warning=note.frame_warning,
         )
 
 

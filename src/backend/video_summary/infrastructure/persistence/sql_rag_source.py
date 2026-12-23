@@ -8,6 +8,7 @@ import json
 from sqlalchemy import text, bindparam
 from sqlalchemy.orm import Session, sessionmaker
 
+from backend.video_summary.library.note_images import readable_note_content
 from backend.core.ids import new_ulid
 
 
@@ -68,7 +69,7 @@ def _video_documents(session: Session, video_id: str) -> dict[str, list[dict[str
         documents["transcript"] = [{"text": row["text"], "start_ms": row["start_ms"], "end_ms": row["end_ms"], "metadata": {"source_family": "transcript"}} for row in segments]
     notes = session.execute(text("SELECT id,title,content FROM notes WHERE video_id=:video AND deleted_at IS NULL ORDER BY created_at,id"), {"video": video_id}).mappings().all()
     if notes:
-        documents["notes"] = [{"text": f"{row['title']}\n{row['content']}", "note_id": row["id"], "metadata": {"source_family": "notes"}} for row in notes]
+        documents["notes"] = [{"text": f"{row['title']}\n{readable_note_content(row['content'])}", "note_id": row["id"], "metadata": {"source_family": "notes"}} for row in notes]
     cards = session.execute(text("SELECT id,title,summary,details FROM knowledge_cards WHERE video_id=:video ORDER BY ordinal"), {"video": video_id}).mappings().all()
     if cards:
         documents["cards"] = [{"text": f"{row['title']}\n{row['summary']}\n{row['details']}", "card_id": row["id"], "metadata": {"source_family": "cards"}} for row in cards]

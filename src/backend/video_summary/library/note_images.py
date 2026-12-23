@@ -9,7 +9,20 @@ from pathlib import Path
 from backend.video_summary.generation.ports import NoVideoFramesError
 
 
-NOTE_IMAGE_MARKER = re.compile(r"\[\[IMG:(?P<timestamp>\d+(?::\d{2}){1,2}(?:\.\d+)?|\d+(?:\.\d+)?)\]\]")
+_TIME_VALUE = r"(?P<timestamp>\d+(?::\d{2}){1,2}(?:\.\d+)?|\d+(?:\.\d+)?)"
+NOTE_IMAGE_MARKER = re.compile(r"\[\[IMG:" + _TIME_VALUE + r"\]\]")
+NOTE_TIME_MARKER = re.compile(r"\[\[TIME:" + _TIME_VALUE + r"\]\]")
+
+
+def readable_note_content(content: str, *, frame_label: str = "视频画面") -> str:
+    """Keep time references legible outside the player, including in search results."""
+    def time_label(match):
+        seconds = round(parse_note_image_timestamp(match["timestamp"]), 3)
+        _, dot, fraction = format_note_image_timestamp(seconds).partition(".")
+        return format_note_image_label(seconds) + dot + fraction
+
+    content = NOTE_TIME_MARKER.sub(time_label, content)
+    return NOTE_IMAGE_MARKER.sub(lambda match: f"〔{frame_label} {time_label(match)}〕", content)
 
 
 @dataclass(frozen=True)
@@ -20,6 +33,10 @@ class NoteImageMarker:
     seconds: float
     start: int
     end: int
+
+    @property
+    def filename(self) -> str:
+        return f"{format_note_image_timestamp(self.seconds)}.jpg"
 
 
 def parse_note_image_markers(content: str) -> list[NoteImageMarker]:
@@ -74,8 +91,7 @@ def materialize_note_frames(*, video_path: Path, output_dir: Path, content: str,
     for marker in parse_note_image_markers(content):
         if marker.seconds > duration:
             continue
-        filename = f"{format_note_image_timestamp(marker.seconds)}.jpg"
-        target = frames_dir / filename
+        target = frames_dir / marker.filename
         if target.is_file():
             continue
         try:

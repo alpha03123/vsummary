@@ -16,7 +16,7 @@ export function createLocalHost() {
   const api=createLocalWorkspaceApi(coreApi);
   return {
     api:coreApi,
-    features:{seriesDigest:true},
+    features:{seriesDigest:true,noteFrames:true},
     applicationUpdate:createApplicationUpdateStore(),
     storage:createScopedStorage('vsummary:local-installation'),
     initialUi:defaultLocalUiSettings,

@@ -86,6 +86,7 @@ export function WorkspaceReadingPane({
   chat,
   summary,
   aiSummary,
+  playerRef,
   playbackTime,
   followOverviewPlayback,
   onFollowOverviewPlaybackChange,
@@ -245,6 +246,7 @@ export function WorkspaceReadingPane({
                   {toolId === "series-notes" ? (
                     <WorkspaceSeriesNotesView
                       activeSeries={activeSeries}
+                      onSeek={(videoId, request) => onSelectVideo(activeSeries.id, videoId, request)}
                       onOpenVideoNotes={(videoId) => {
                         if (onOpenVideoTool) {
                           onOpenVideoTool(activeSeries.id, videoId, "notes");
@@ -415,17 +417,19 @@ export function WorkspaceReadingPane({
                       notes={notes}
                       notesLoading={notesLoading}
                       savingNote={savingNote}
+                      playbackTime={selectedVideo?.status === "source_missing" ? null : playbackTime}
+                      playerRef={playerRef}
+                      canInsertFrame={host.features?.noteFrames === true}
                       onCreateNote={onCreateNote}
                       onUpdateNote={onUpdateNote}
                       onDeleteNote={onDeleteNote}
                       noteImageContext={activeSeries && selectedVideo ? {
                         seriesId: activeSeries.id,
                         videoId: selectedVideo.id,
-                        durationSeconds: Array.isArray(summary?.chapters)
-                          ? Math.max(0, ...summary.chapters.map((chapter) => Number.isFinite(chapter.end_seconds) ? chapter.end_seconds : 0))
-                          : Number.POSITIVE_INFINITY,
+                        durationSeconds: selectedVideo.durationSeconds > 0
+                          ? selectedVideo.durationSeconds : Number.POSITIVE_INFINITY,
                       } : null}
-                      onSeek={onSeek}
+                      onSeek={(request) => onSeek({ ...request, reveal: true })}
                     />
                   ) : null}
                   {toolId === "preview" ? (

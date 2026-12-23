@@ -31,6 +31,7 @@ from llama_index.core.embeddings import MockEmbedding
 from llama_index.core.vector_stores import FilterCondition, FilterOperator, MetadataFilter, MetadataFilters
 from llama_index.vector_stores.lancedb import LanceDBVectorStore
 
+from backend.video_summary.library.note_images import readable_note_content
 from backend.video_summary.infrastructure.config.settings import (
     AgentRetrievalSettings,
     DEFAULT_AGENT_RETRIEVAL_MAX_HITS,
@@ -1264,7 +1265,7 @@ def _build_notes_documents(notes) -> list[RetrievalDocument]:
             part
             for part in [
                 str(note.title).strip(),
-                str(note.content).strip(),
+                readable_note_content(str(note.content).strip()),
             ]
             if part
         ).strip()

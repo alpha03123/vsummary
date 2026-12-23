@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 import re
 
+from backend.video_summary.library.note_images import readable_note_content
 from backend.video_summary.generation.prompts import format_timestamp
 
 
@@ -347,7 +348,7 @@ def _render_note(note: dict[str, Any], index: int, labels: dict[str, str]) -> li
         f"- {labels['created_at']}{colon}{created_at}",
         f"- {labels['updated_at']}{colon}{updated_at}",
         "",
-        content,
+        readable_note_content(content, frame_label="视频画面" if labels is _LABELS["zh"] else "Frame"),
         "",
     ]
 

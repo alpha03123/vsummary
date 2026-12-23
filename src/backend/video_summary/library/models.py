@@ -402,6 +402,7 @@ class VideoNoteDTO:
     source: str
     created_at: str
     updated_at: str
+    frame_warning: str | None = None
 
 
 @dataclass(frozen=True)

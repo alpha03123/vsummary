@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Download } from "lucide-react";
 
 import { DEFAULT_SUBTITLE_STYLE } from "./WorkspaceNativeSubtitleSettings";
@@ -11,6 +11,8 @@ export function WorkspaceVideoPlayer({
   subtitleSource = null,
   playerSeekRequest,
   videoSourceType = "video",
+  playerRef,
+  onReady,
   onTimeUpdate,
   resumeSeconds = null,
   onPlaybackEnded,
@@ -22,6 +24,10 @@ export function WorkspaceVideoPlayer({
   preferenceStorage = window.localStorage,
 }) {
   const videoRef = useRef(null);
+  const attachVideo = useCallback((element) => {
+    videoRef.current = element;
+    if (playerRef) playerRef.current = element;
+  }, [playerRef]);
   const subtitleTrackRef = useRef(null);
   const resumedVideoSourceRef = useRef(null);
   const isAudioSource = videoSourceType === "audio";
@@ -120,7 +126,9 @@ export function WorkspaceVideoPlayer({
           <div className="workspace-video-frame relative overflow-hidden rounded-3xl border border-line bg-soft shadow-sm">
             <video
               key={videoSource}
-              ref={videoRef}
+              ref={attachVideo}
+              onLoadedMetadata={(event) => onReady?.(event.currentTarget.currentTime)}
+              onError={() => onReady?.(null)}
               className={`h-full w-full object-contain${showSubtitleOverlay ? " workspace-video-overlay-captions" : ""}`}
               controls
               controlsList="nodownload noplaybackrate noremoteplayback"
