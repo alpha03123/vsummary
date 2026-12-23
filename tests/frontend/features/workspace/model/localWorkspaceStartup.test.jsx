@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { WorkspaceApp } from "@workspace/runtime/WorkspaceApplication";
 import { createLocalWorkspaceEffects } from "@src/local-features/workspace/model/LocalWorkspaceEffects";
 import { defaultLocalUiSettings } from "@src/local-features/workspace/model/localUiSettings";
+import { createApplicationUpdateStore } from "@src/local-features/workspace/model/applicationUpdate";
 
 vi.mock("@workspace/workspace/ui/WorkspacePage", () => ({
   WorkspacePage: ({ page }) => (
@@ -23,6 +24,7 @@ describe("Local workspace startup", () => {
     const ragModels = [{ key: "embedding", status: "completed", downloaded: true }];
     const asrModels = [{ id: "large-v3-turbo", downloaded: true }];
     const localApi = {
+      loadApplicationUpdateStatus: vi.fn().mockResolvedValue({ installationKind: "source" }),
       loadWorkspaceSettings: vi.fn().mockResolvedValue({ ...defaultLocalUiSettings, theme: "dark" }),
       loadRagModels: vi.fn().mockResolvedValue(ragModels),
       loadFasterWhisperModels: vi.fn().mockResolvedValue(asrModels),
@@ -35,18 +37,21 @@ describe("Local workspace startup", () => {
         dispose: vi.fn(),
       },
       storage: window.localStorage,
+      applicationUpdate: createApplicationUpdateStore(),
       initialUi: defaultLocalUiSettings,
       Effects: createLocalWorkspaceEffects(localApi),
     };
 
     const view = render(<WorkspaceApp host={host} />);
     expect(localApi.loadRagModels).not.toHaveBeenCalled();
+    expect(localApi.loadApplicationUpdateStatus).not.toHaveBeenCalled();
 
     await act(async () => markBackendReady());
 
     await waitFor(() => {
       const state = JSON.parse(screen.getByLabelText("workspace state").textContent);
       expect(state).toMatchObject({ theme: "dark", ragModels, asrModels, error: "" });
+      expect(localApi.loadApplicationUpdateStatus).toHaveBeenCalledTimes(1);
     });
     view.unmount();
   });

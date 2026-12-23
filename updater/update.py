@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
+from http.client import HTTPException
 import json
 import shutil
 import sys
@@ -33,6 +35,7 @@ DEFAULT_GITHUB_MIRRORS = (
     "https://ghfast.top/",
     "https://gh-proxy.com/",
 )
+MANIFEST_TIMEOUT_SECONDS = 12
 GITHUB_HOSTS = {"github.com", "api.github.com", "raw.githubusercontent.com", "objects.githubusercontent.com"}
 RELEASE_VERSION_PATTERN = re.compile(
     r"^v(?P<major>0|[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)\.(?P<patch>0|[1-9][0-9]*)"
@@ -61,6 +64,8 @@ class UpdateCheckResult:
     can_apply: bool
     requires_full_package: bool
     full_package_url: str | None
+    releases_url: str | None
+    release_notes: list[dict[str, str]]
     messages: list[str] = field(default_factory=list)
 
 
@@ -68,6 +73,35 @@ class UpdateCheckResult:
 class PreparedUpdate:
     target_version: str
     variant: str
+
+
+def _release_notes(manifest: dict[str, Any], current: str, target: str) -> list[dict[str, str]]:
+    """Use the same ordering as updates, including four-part hotfix versions."""
+    notes = manifest.get("release_notes", [])
+    if not isinstance(notes, list):
+        return []
+    start, end = _parse_release_version(current), _parse_release_version(target)
+    selected = {}
+    for note in notes:
+        if not isinstance(note, dict):
+            continue
+        version, body = note.get("version"), note.get("body")
+        if not isinstance(version, str) or not RELEASE_VERSION_PATTERN.fullmatch(version):
+            continue
+        if not isinstance(body, str) or not body.strip():
+            continue
+        key = _parse_release_version(version)
+        if start < key <= end or (end <= start and key == start):
+            selected[key] = {"version": version, "body": body}
+    return [selected[key] for key in sorted(selected, reverse=True)]
+
+
+def _releases_url(location: str) -> str | None:
+    parsed = urllib.parse.urlsplit(location)
+    base, separator, _ = parsed.path.partition("/releases/")
+    if parsed.scheme == "https" and parsed.hostname == "github.com" and separator:
+        return f"https://github.com{base}/releases"
+    return None
 
 
 def check_for_update(root: Path, manifest_url: str | None = None, variant: str | None = None) -> UpdateCheckResult:
@@ -95,49 +129,38 @@ def check_for_update(root: Path, manifest_url: str | None = None, variant: str |
     if not target_version:
         raise RuntimeError("Update manifest does not contain an app version.")
 
-    version_order = _compare_release_versions(current_version, target_version)
-    if version_order >= 0:
-        return UpdateCheckResult(
+    available = _compare_release_versions(current_version, target_version) < 0
+    can_apply = False
+    full_package_url = None
+    message = "Already on the latest available version."
+    if available:
+        full = (manifest.get("full") or {}).get(selected_variant) or {}
+        full_package_url = str(full.get("url") or "") or None
+        delta_chain = _find_delta_chain(
+            manifest.get("deltas"),
+            variant=selected_variant,
             current_version=current_version,
             target_version=target_version,
-            variant=selected_variant,
-            update_available=False,
-            can_apply=False,
-            requires_full_package=False,
-            full_package_url=None,
-            messages=["Already on the latest available version."],
         )
+        if not delta_chain:
+            message = "No compatible delta update is available."
+        elif any(delta.get("runtime") for delta in delta_chain):
+            message = "Runtime changed; download and reinstall the full package."
+        else:
+            can_apply = True
+            message = "A compatible delta update is available."
 
-    full = ((manifest.get("full") or {}).get(selected_variant)) or {}
-    full_package_url = str(full.get("url") or "") or None
-    delta_chain = _find_delta_chain(
-        manifest.get("deltas"),
-        variant=selected_variant,
-        current_version=current_version,
-        target_version=target_version,
-    )
-    if delta_chain and not any(bool(delta.get("runtime")) for delta in delta_chain):
-        return UpdateCheckResult(
-            current_version=current_version,
-            target_version=target_version,
-            variant=selected_variant,
-            update_available=True,
-            can_apply=True,
-            requires_full_package=False,
-            full_package_url=full_package_url,
-            messages=["A compatible delta update is available."],
-        )
-
-    reason = "Runtime changed; download and reinstall the full package." if delta_chain else "No compatible delta update is available."
     return UpdateCheckResult(
         current_version=current_version,
         target_version=target_version,
         variant=selected_variant,
-        update_available=True,
-        can_apply=False,
-        requires_full_package=True,
+        update_available=available,
+        can_apply=can_apply,
+        requires_full_package=available and not can_apply,
         full_package_url=full_package_url,
-        messages=[reason],
+        releases_url=_releases_url(str(resolved_manifest_url)),
+        release_notes=_release_notes(manifest, current_version, target_version),
+        messages=[message],
     )
 
 
@@ -372,25 +395,68 @@ def _write_json(path: Path, data: Any) -> None:
     temporary.replace(path)
 
 
+class ManifestError(RuntimeError):
+    """No usable release manifest could be retrieved."""
+
+
+def _fetch_manifest(url: str) -> dict[str, Any]:
+    request = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
+    with urllib.request.urlopen(request, timeout=MANIFEST_TIMEOUT_SECONDS) as response:
+        manifest = json.loads(response.read().decode("utf-8-sig"))
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("app", {}), dict):
+        raise ValueError("Invalid update manifest")
+    for key in ("full", "deltas"):
+        entries = manifest.get(key, {})
+        if not isinstance(entries, dict) or any(not isinstance(item, dict) for item in entries.values()):
+            raise ValueError(f"Invalid manifest field: {key}")
+    return manifest
+
+
 def _read_json_from_location(location: str, *, mirrors: tuple[str, ...] = ()) -> dict[str, Any]:
     parsed = urllib.parse.urlparse(location)
-    if parsed.scheme in ("http", "https", "file"):
-        errors: list[str] = []
-        for candidate in _candidate_locations(location, mirrors):
+    if parsed.scheme == "file":
+        with urllib.request.urlopen(location) as response:
+            return json.loads(response.read().decode("utf-8-sig"))
+    if parsed.scheme not in ("http", "https"):
+        return json.loads(Path(location).read_text(encoding="utf-8-sig"))
+
+    # The release origin is authoritative. If unreachable, compare all
+    # usable mirrors within the same deadline instead of trusting the fastest.
+    candidates = reversed(_candidate_locations(location, mirrors))
+    pool = ThreadPoolExecutor(max_workers=4)
+    valid = []
+    errors = []
+    try:
+        requests = {pool.submit(_fetch_manifest, url): url for url in candidates}
+        for future in as_completed(requests, timeout=MANIFEST_TIMEOUT_SECONDS):
+            url = requests[future]
             try:
-                with urllib.request.urlopen(candidate, timeout=20) as response:
-                    return json.loads(response.read().decode("utf-8-sig"))
-            except Exception as error:
-                errors.append(f"{candidate}: {error}")
-        raise RuntimeError("Unable to download update manifest: " + "; ".join(errors))
-    return json.loads(Path(location).read_text(encoding="utf-8-sig"))
+                manifest = future.result()
+                version = manifest.get("app", {}).get("version") or manifest.get("version")
+                order = _parse_release_version(str(version))
+            except (OSError, HTTPException, ValueError, RuntimeError) as error:
+                errors.append(f"{urllib.parse.urlparse(url).hostname}: {error}")
+                continue
+            if url == location:
+                return manifest
+            valid.append((order, manifest))
+    except TimeoutError:
+        errors.append("Manifest deadline exceeded")
+    finally:
+        # The executor context manager would wait again for slow DNS/redirects.
+        pool.shutdown(wait=False, cancel_futures=True)
+    if not valid:
+        raise ManifestError("Unable to download update manifest: " + "; ".join(errors))
+    return max(valid, key=lambda entry: entry[0])[1]
 
 
 def _download_asset(root: Path, asset: dict[str, Any], *, mirrors: tuple[str, ...] = ()) -> Path:
     url = str(asset.get("url") or "")
     if not url:
         raise RuntimeError("Asset URL is missing.")
-    expected_sha = str(asset.get("sha256") or "")
+    expected_sha = str(asset.get("sha256") or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+        raise RuntimeError("Missing or invalid asset SHA256.")
     file_name = str(asset.get("name") or Path(urllib.parse.urlparse(url).path).name)
     if not file_name:
         raise RuntimeError(f"Cannot determine asset file name from URL: {url}")
@@ -419,7 +485,7 @@ def _download_asset(root: Path, asset: dict[str, Any], *, mirrors: tuple[str, ..
 
 def _validate_download(target: Path, expected_sha: str, file_name: str) -> Path:
     actual_sha = _sha256(target)
-    if expected_sha and actual_sha != expected_sha:
+    if actual_sha != expected_sha:
         target.unlink(missing_ok=True)
         raise RuntimeError(f"SHA256 mismatch for {file_name}: expected {expected_sha}, got {actual_sha}")
     return target

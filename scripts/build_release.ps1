@@ -11,6 +11,7 @@ param(
     [switch]$SkipFullPackage,
     [string]$PreviousVersion = "",
     [string]$PreviousManifestPath = "",
+    [string]$ReleaseHistoryPath = "",
     [string]$PreviousCpuFullArchive = "",
     [string]$PreviousGpuFullArchive = "",
     [switch]$ReusePreviousRuntime,
@@ -1094,10 +1095,20 @@ function Write-ReleaseManifest {
         $deltaIndex[$delta.Kind][$delta.From] = $entry
     }
 
+    $notes = @()
+    if ($ReleaseHistoryPath) {
+        $releases = Get-Content -LiteralPath $ReleaseHistoryPath -Raw -Encoding utf8 | ConvertFrom-Json
+        $notes = @($releases |
+            Where-Object { -not $_.draft -and -not $_.prerelease } |
+            Sort-Object published_at -Descending |
+            Select-Object -First 20 |
+            ForEach-Object { [ordered]@{ version = $_.tag_name; body = [string]$_.body } })
+    }
     $manifest = [ordered]@{
         schema_version = 1
         version = $Script:ReleaseVersion
         app = [ordered]@{ version = $Script:ReleaseVersion }
+        release_notes = $notes
         runtime = $runtime
         full = $full
         deltas = $deltaIndex

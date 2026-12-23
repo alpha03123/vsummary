@@ -116,9 +116,9 @@ export function WorkspaceLegacyMigrationPanel({ onSelectSource, onInspect, onCre
   const copyable = preview?.data?.filter((item) => item.category === "copyable") ?? [];
 
   return (
-    <section data-testid="legacy-migration-panel" className="space-y-4 pt-6">
+    <section data-testid="legacy-migration-panel" className="space-y-4 border-t border-line pt-5">
       <div className="mb-2">
-        <h4 className="text-2xl font-bold text-strong">旧版数据迁移</h4>
+        <h4 className="text-sm font-semibold text-body">旧版数据迁移</h4>
         <p className="mt-2 text-[13px] text-subtle">选择旧版 VSummary 目录，检查 data、workspace 和 videos 后再开始迁移。</p>
       </div>
       <WorkspaceSettingRow title="旧版目录" description={path ? `来源：${path}` : ""}>

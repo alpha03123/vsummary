@@ -191,17 +191,25 @@ class WorkspaceSettingsResponse(BaseModel):
     runtime_capabilities: RuntimeCapabilitiesResponse
 
 
+class ApplicationReleaseNote(BaseModel):
+    version: str
+    body: str
+
+
 class ApplicationUpdateStatusResponse(BaseModel):
     """当前安装与远端发布版本的比较结果。"""
 
     installation_kind: str
     current_version: str
     variant: str | None = None
+    check_failed: bool = False
     update_available: bool
     can_apply: bool
     requires_full_package: bool
     latest_version: str | None = None
     full_package_url: str | None = None
+    releases_url: str | None = None
+    release_notes: list[ApplicationReleaseNote] = Field(default_factory=list)
     message: str = ""
 
 

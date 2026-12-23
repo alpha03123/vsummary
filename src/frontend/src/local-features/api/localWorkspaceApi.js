@@ -2,16 +2,19 @@ export function createLocalWorkspaceApi(coreApi){const {fetchJson,toProgressSnap
 
 
 async function loadApplicationUpdateStatus() {
-  const payload = await fetchJson("/api/application-update");
+  const payload = await fetchJson("/api/application-update", { cache: "no-store" });
   return {
     installationKind: payload.installation_kind,
     currentVersion: payload.current_version,
     variant: payload.variant,
+    checkFailed: payload.check_failed,
     updateAvailable: Boolean(payload.update_available),
     canApply: Boolean(payload.can_apply),
     requiresFullPackage: Boolean(payload.requires_full_package),
     latestVersion: payload.latest_version,
     fullPackageUrl: payload.full_package_url,
+    releasesUrl: payload.releases_url,
+    releaseNotes: payload.release_notes ?? [],
     message: typeof payload.message === "string" ? payload.message : "",
   };
 }

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useWorkspaceRuntime } from "@alpha03123/vsummary-workspace-ui";
 
 export function createLocalWorkspaceEffects(api) {
   const {
@@ -10,6 +11,11 @@ export function createLocalWorkspaceEffects(api) {
   } = api;
 
   return function LocalWorkspaceEffects({ state, dispatch }) {
+    const { host } = useWorkspaceRuntime();
+    useEffect(() => {
+      if (state.backendReady) host.applicationUpdate.start(api.loadApplicationUpdateStatus);
+    }, [host, state.backendReady]);
+
     useEffect(() => {
       if (!state.backendReady) {
         return;

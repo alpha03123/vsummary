@@ -13,6 +13,30 @@ Describe "Release version validation" {
     }
 }
 
+Describe "Release history" {
+    It "writes only the 20 most recent published stable bodies, newest first" {
+        $ReleaseHistoryPath = Join-Path $TestDrive "history.json"
+        $ManifestPath = Join-Path $TestDrive "manifest.json"
+        $Script:ReleaseVersion = "v1.0.21"
+        1..23 | ForEach-Object {
+            [ordered]@{
+                tag_name = "v1.0.$_"
+                draft = $_ -eq 23
+                prerelease = $_ -eq 22
+                published_at = [datetime]::new(2026, 1, $_)
+                body = "# Feature`n- 新功能 $_"
+            }
+        } | ConvertTo-Json | Set-Content -LiteralPath $ReleaseHistoryPath -Encoding utf8
+        Write-ReleaseManifest -Variants @() -Deltas @()
+        $manifest = Get-Content -LiteralPath $ManifestPath -Raw -Encoding utf8 | ConvertFrom-Json
+        $manifest.release_notes.Count | Should Be 20
+        $manifest.release_notes[0].version | Should Be "v1.0.21"
+        $manifest.release_notes[0].body | Should Be "# Feature`n- 新功能 21"
+        $manifest.release_notes[-1].version | Should Be "v1.0.2"
+        $manifest.app.version | Should Be "v1.0.21"
+    }
+}
+
 Describe "Build-DeltaPackage" {
     It "returns only one delta object after invoking 7z" {
         $fixtureRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("vsummary-delta-" + [guid]::NewGuid().ToString("N"))

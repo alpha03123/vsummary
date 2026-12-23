@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { popScaleVariant, blurVariant } from "@alpha03123/vsummary-workspace-ui";
 import { Settings2, Cpu, Key, FileText, X, LoaderCircle, Download, Check, RefreshCw, HeartPulse, AlertTriangle, CheckCircle2, ArrowRight } from "lucide-react";
@@ -14,6 +14,8 @@ import {
 } from "@alpha03123/vsummary-workspace-ui";
 import { MODEL_DOWNLOAD_FAILED_MESSAGE } from "../model/modelDownloadMessages";
 import { evaluateLocalSetupHealth } from "../model/localSetupHealth";
+import { useApplicationUpdate } from "../model/applicationUpdate";
+import { ApplicationUpdatePanel } from "./ApplicationUpdatePanel";
 import { WorkspaceLegacyMigrationPanel } from "./WorkspaceLegacyMigrationPanel";
 
 const OUTPUT_LANGUAGE_OPTIONS = [
@@ -84,9 +86,8 @@ export function WorkspaceSettingsPanel({
   const [detectedProviderModels, setDetectedProviderModels] = useState([]);
   const [providerModelDiscovery, setProviderModelDiscovery] = useState("idle");
   const [providerModelDiscoveryError, setProviderModelDiscoveryError] = useState("");
-  const [applicationUpdate, setApplicationUpdate] = useState({ status: "checking", detail: "正在检查应用版本...", data: null });
+  const { snapshot: applicationUpdate, store: updateStore } = useApplicationUpdate();
   const [showUpdateConfirm, setShowUpdateConfirm] = useState(false);
-  const [restartCountdown, setRestartCountdown] = useState(null);
   const isOllamaProvider = ui.llmProvider === "ollama";
   const hasApiKey = ui.hasOpenaiApiKey;
   const draftApiKey = ui.openaiApiKey.trim();
@@ -179,49 +180,9 @@ export function WorkspaceSettingsPanel({
     { id: "lm_studio", label: "lm_studio", group: "本地", description: "本地运行，LM Studio 内置服务器" },
   ];
 
-  const checkApplicationUpdate = async () => {
-    if (typeof onCheckApplicationUpdate !== "function") {
-      return;
-    }
-    setApplicationUpdate((current) => ({ ...current, status: "checking", detail: "正在检查应用版本..." }));
-    try {
-      const data = await onCheckApplicationUpdate();
-      setApplicationUpdate({ status: data.installationKind === "source" ? "source" : data.updateAvailable ? "available" : "current", detail: data.message, data });
-    } catch (error) {
-      setApplicationUpdate({ status: "failed", detail: error instanceof Error ? error.message : "检查更新失败", data: null });
-    }
-  };
-
-  useEffect(() => {
-    void checkApplicationUpdate();
-  }, []);
-
-  useEffect(() => {
-    if (!Number.isInteger(restartCountdown) || restartCountdown <= 0) {
-      return undefined;
-    }
-    const timer = window.setTimeout(() => setRestartCountdown((seconds) => seconds - 1), 1000);
-    return () => window.clearTimeout(timer);
-  }, [restartCountdown]);
-
-  const confirmApplicationUpdate = async () => {
-    if (typeof onScheduleApplicationUpdate !== "function") {
-      return;
-    }
+  const confirmApplicationUpdate = () => {
     setShowUpdateConfirm(false);
-    setApplicationUpdate((current) => ({ ...current, status: "applying", detail: "正在准备更新文件..." }));
-    try {
-      const result = await onScheduleApplicationUpdate();
-      setRestartCountdown(result.restartAfterSeconds);
-      setApplicationUpdate((current) => ({
-        ...current,
-        status: "completed",
-        detail: `更新文件已准备，${result.restartAfterSeconds}s 后重启应用。`,
-        data: { ...current.data, latestVersion: result.targetVersion },
-      }));
-    } catch (error) {
-      setApplicationUpdate((current) => ({ ...current, status: "failed", detail: error instanceof Error ? error.message : "更新安排失败" }));
-    }
+    void updateStore.apply(onScheduleApplicationUpdate);
   };
 
   const runProviderConnectionTest = async () => {
@@ -262,7 +223,7 @@ export function WorkspaceSettingsPanel({
       aria-label="界面设置"
     >
       {/* Sidebar */}
-      <div className="w-[250px] shrink-0 bg-muted/50 border-r border-line/80 p-6 flex flex-col relative z-20">
+      <div className={`w-[250px] shrink-0 bg-muted/50 border-r border-line/80 p-6 flex flex-col relative z-20 ${activeTab === "update" ? "max-md:hidden" : ""}`}>
         <div className="mb-8 mt-2 px-2">
           <p className="text-[10px] font-bold text-accent tracking-widest uppercase mb-1">Preferences</p>
           <h2 className="text-2xl font-bold text-strong tracking-tight">控制中心</h2>
@@ -310,7 +271,12 @@ export function WorkspaceSettingsPanel({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col overflow-y-auto relative bg-surface scroll-smooth">
-        <div className="sticky top-0 bg-surface z-30 p-6 flex justify-end">
+        <div className="sticky top-0 bg-surface z-30 p-6 flex items-center justify-end">
+          {activeTab === "update" && (
+            <button type="button" className="mr-auto inline-flex items-center gap-2 text-sm text-subtle md:hidden" onClick={() => setActiveTab("setup")}>
+              <ArrowRight size={15} className="rotate-180" />控制中心
+            </button>
+          )}
           <button
             type="button"
             className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-soft text-subtle hover:bg-softer transition-colors shadow-sm"
@@ -321,7 +287,7 @@ export function WorkspaceSettingsPanel({
           </button>
         </div>
 
-        <div className="px-10 pb-16 max-w-3xl">
+        <div className={`px-10 pb-16 max-w-3xl ${activeTab === "update" ? "max-md:px-4" : ""}`}>
           <motion.div
             key={activeTab}
             variants={blurVariant}
@@ -1674,60 +1640,11 @@ export function WorkspaceSettingsPanel({
 
             {activeTab === "update" && (
               <>
-                <div className="mb-2">
-                  <h3 className="text-2xl font-bold text-strong">应用更新</h3>
-                  <p className="mt-2 text-[13px] text-subtle">安装版支持增量更新与事务回滚。</p>
-                </div>
-                <WorkspaceSettingRow title="当前版本" description={applicationUpdate.status === "available" ? "可通过增量更新" : applicationUpdate.detail}>
-                  <span className={`inline-flex rounded-lg border px-3 py-2 text-sm font-bold ${applicationUpdate.status === "available" ? "border-accent/30 bg-accent/10 text-accent dark:border-accent/40 dark:bg-accent/15" : applicationUpdate.status === "completed" ? "border-success/30 bg-success/10 text-success" : "border-line bg-soft text-subtle"}`}>
-                    {applicationUpdate.data?.currentVersion ?? "v.Source"}
-                    {applicationUpdate.status !== "source" && applicationUpdate.data?.variant ? ` · ${applicationUpdate.data.variant.toUpperCase()}` : ""}
-                  </span>
-                </WorkspaceSettingRow>
-
-                {applicationUpdate.status === "source" ? null : (
-                  <WorkspaceSettingRow title="检查更新" description={applicationUpdate.data?.latestVersion ? `最新版本：${applicationUpdate.data.latestVersion}` : "检查最新发布版本。"}>
-                    <button
-                      type="button"
-                      onClick={() => void checkApplicationUpdate()}
-                      disabled={applicationUpdate.status === "checking" || applicationUpdate.status === "applying" || applicationUpdate.status === "completed"}
-                      className="inline-flex items-center gap-2 rounded-lg border border-line-strong bg-surface px-4 py-2.5 text-sm font-bold text-body transition-colors hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {applicationUpdate.status === "checking" ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}
-                      检查更新
-                    </button>
-                  </WorkspaceSettingRow>
-                )}
-
-                {applicationUpdate.status === "available" && applicationUpdate.data?.canApply ? (
-                  <WorkspaceSettingRow title={`发现 ${applicationUpdate.data.latestVersion}`} description="可通过增量更新。">
-                    <button type="button" onClick={() => setShowUpdateConfirm(true)} className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-bold text-on-accent transition-colors hover:bg-accent/90">
-                      <Download size={16} /> 更新
-                    </button>
-                  </WorkspaceSettingRow>
-                ) : null}
-
-                {applicationUpdate.status === "available" && applicationUpdate.data?.requiresFullPackage ? (
-                  <WorkspaceSettingRow title="需要完整安装包" description={applicationUpdate.detail}>
-                    {applicationUpdate.data.fullPackageUrl ? (
-                      <a href={applicationUpdate.data.fullPackageUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-bold text-on-accent transition-colors hover:bg-accent/90"><Download size={16} /> 下载完整包</a>
-                    ) : null}
-                  </WorkspaceSettingRow>
-                ) : null}
-
-                {applicationUpdate.status === "applying" ? (
-                  <WorkspaceSettingRow title="正在准备更新" description="正在下载并校验更新文件，完成后会自动开始重启倒计时。">
-                    <span className="inline-flex items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-4 py-2.5 text-sm font-bold text-accent dark:border-accent/40 dark:bg-accent/15">
-                      <LoaderCircle size={16} className="animate-spin" /> 正在准备
-                    </span>
-                  </WorkspaceSettingRow>
-                ) : null}
-
-                {applicationUpdate.status === "completed" ? (
-                  <WorkspaceSettingRow title="更新准备完成" description={restartCountdown != null && restartCountdown > 0 ? `${restartCountdown}s 后自动重启应用。` : "正在重启应用..."}>
-                    <span className="inline-flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-4 py-2.5 text-sm font-bold text-success"><Check size={16} /> 已安排重启</span>
-                  </WorkspaceSettingRow>
-                ) : null}
+                <ApplicationUpdatePanel
+                  update={applicationUpdate}
+                  onCheck={() => void updateStore.check(onCheckApplicationUpdate)}
+                  onConfirm={() => setShowUpdateConfirm(true)}
+                />
                 <WorkspaceLegacyMigrationPanel
                   onSelectSource={onSelectLegacyMigrationSource}
                   onInspect={onInspectLegacyMigration}

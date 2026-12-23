@@ -58,7 +58,7 @@ jobs:
         run: |
           $releaseResponse = $null
           foreach ($attempt in 1..3) {
-            $releaseResponse = gh api --method GET "repos/$env:GITHUB_REPOSITORY/releases" -f per_page=100
+            $releaseResponse = gh api --method GET "repos/$env:GITHUB_REPOSITORY/releases" -f per_page=100 --paginate --slurp
             if ($LASTEXITCODE -eq 0) {
               break
             }
@@ -67,10 +67,15 @@ jobs:
             }
             Start-Sleep -Seconds (5 * $attempt)
           }
-          $releases = @($releaseResponse | ConvertFrom-Json)
+          $pages = $releaseResponse | ConvertFrom-Json -NoEnumerate
+          $releases = @($pages | ForEach-Object { $_ })
           if ($releases.Count -eq 0 -or @($releases | Where-Object { -not $_.tag_name }).Count -gt 0) {
             throw 'GitHub releases response has an unexpected structure.'
           }
+          $historyPath = Join-Path $env:RUNNER_TEMP 'vsummary-releases.json'
+          $releases | Select-Object tag_name, published_at, draft, prerelease, body |
+            ConvertTo-Json -AsArray | Set-Content -LiteralPath $historyPath -Encoding utf8
+          Add-Content -Path $env:GITHUB_ENV -Value "RELEASE_HISTORY=$historyPath"
           $previous = @($releases |
             Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -ne $env:RELEASE_TAG } |
             Sort-Object published_at -Descending |
@@ -100,6 +105,7 @@ jobs:
           $arguments = @{
             Target = 'all'
             OutputRoot = $env:PACK_ROOT
+            ReleaseHistoryPath = $env:RELEASE_HISTORY
             RefreshEnv = $true
             ForceRuntime = $true
             CleanNodeModules = $true

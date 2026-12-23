@@ -40,10 +40,7 @@ router = APIRouter()
 @router.get("/api/application-update", response_model=ApplicationUpdateStatusResponse)
 def get_application_update(container: ApiContainerDep) -> ApplicationUpdateStatusResponse:
     """返回 Pack 更新状态；源码版不会发起网络请求。"""
-    try:
-        return ApplicationUpdateStatusResponse(**get_update_status(container.root_dir))
-    except ApplicationUpdateError as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
+    return ApplicationUpdateStatusResponse(**get_update_status(container.root_dir))
 
 
 @router.post("/api/application-update/apply", response_model=ApplicationUpdateScheduleResponse)
@@ -56,6 +53,8 @@ def apply_application_update(request: Request, container: ApiContainerDep) -> Ap
         status = get_update_status(container.root_dir)
         if status["installation_kind"] != "pack":
             raise ApplicationUpdateError("源码版不支持自动更新。")
+        if status.get("check_failed"):
+            raise ApplicationUpdateError(str(status["message"]))
         if not status["update_available"]:
             raise ApplicationUpdateError("当前已经是最新版本。")
         if not status["can_apply"]:

@@ -1,6 +1,7 @@
 import {createBrowserTransport,createWorkspaceApi,createScopedStorage} from '@alpha03123/vsummary-workspace-ui';
 import {createLocalWorkspaceApi} from '../api/localWorkspaceApi';
 import {createLocalWorkspaceEffects} from './model/LocalWorkspaceEffects';
+import {createApplicationUpdateStore} from './model/applicationUpdate';
 import {createLocalImportActions} from './model/localImportActions';
 import {createWorkspaceSettingsActions} from './model/workspaceSettingsActions';
 import {defaultLocalUiSettings} from './model/localUiSettings';
@@ -15,6 +16,7 @@ export function createLocalHost() {
   const api=createLocalWorkspaceApi(coreApi);
   return {
     api:coreApi,
+    applicationUpdate:createApplicationUpdateStore(),
     storage:createScopedStorage('vsummary:local-installation'),
     initialUi:defaultLocalUiSettings,
     Effects:createLocalWorkspaceEffects(api),
@@ -30,7 +32,10 @@ export function createLocalHost() {
     renderToolbar(controller){return (
       <div className="flex items-center gap-2">
         <LocalHealthBadge state={controller.state} onOpenSetup={()=>controller.onOpenSettingsPanel('setup')}/>
-        <LocalVersionBadge api={api} onOpenUpdate={()=>controller.onOpenSettingsPanel('update')}/>
+        <LocalVersionBadge
+          settingsOpen={controller.state.settingsPanelOpen}
+          onOpenUpdate={()=>controller.onOpenSettingsPanel('update')}
+        />
       </div>
     );},
   };

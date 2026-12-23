@@ -34,7 +34,7 @@ test("migration update panel preview, progress, and completion", async ({ page }
     const json = (payload) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
     if (pathname === "/api/health") return json({ status: "ok" });
     if (pathname === "/api/videos") return json({ workspace: { id: "workspace-demo", title: "VSummary" }, series: [] });
-    if (pathname === "/api/application-update") return json({ installation_kind: "source", current_version: "v.Source", update_available: false, can_apply: false, requires_full_package: false, message: "源码版" });
+    if (pathname === "/api/application-update") return json({ installation_kind: "source", current_version: "源码版", update_available: false, can_apply: false, requires_full_package: false, message: "源码版" });
     if (pathname === "/api/settings") return json({});
     if (pathname === "/api/provider-settings") return json({ llm_provider: "openai", openai_base_url: "", openai_model: "gpt-5", has_openai_api_key: false, openai_api_key_masked: "", hf_endpoint: "" });
     if (pathname === "/api/provider-settings/usage") return json({ range: "7d", total: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }, by_category: [], by_provider: [], recent: [], timeline: [] });
