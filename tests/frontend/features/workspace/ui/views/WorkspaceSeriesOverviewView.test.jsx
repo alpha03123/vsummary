@@ -36,8 +36,8 @@ function createSummary(title) {
   };
 }
 
-function renderView({ loadVideoSummary, citationFocus, api, features }) {
-  const host = { features, api: { ...api, loadVideoSummary, resourceUrl: (path) => path, dispose: vi.fn() }, storage: localStorage };
+function renderView({ loadVideoSummary, citationFocus, api, features, confirmGeneration }) {
+  const host = { features, confirmGeneration, api: { ...api, loadVideoSummary, resourceUrl: (path) => path, dispose: vi.fn() }, storage: localStorage };
   const view = (series) => (
     <WorkspaceProvider host={host}>
       <WorkspaceSeriesOverviewView activeSeries={series} ui={{ showTakeaways: true }} citationFocus={citationFocus} />
@@ -67,6 +67,27 @@ describe("WorkspaceSeriesOverviewView", () => {
     renderView({ api });
     expect(api.loadSeriesDigest).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "生成全局概括" })).toBeNull();
+  });
+
+  it("waits for host approval and can submit after dismissing the first quote", async () => {
+    const confirmGeneration = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const api = {
+      loadSeriesDigest: vi.fn().mockResolvedValue({}),
+      generateSeriesDigest: vi.fn().mockResolvedValue({ job_id: "job" }),
+      subscribeDurableJobProgress: vi.fn(),
+    };
+    renderView({ api, confirmGeneration, features: { seriesDigest: true, generationCancellation: false } });
+    const submit = await screen.findByRole("button", { name: "生成全局概括" });
+    await act(async () => fireEvent.click(submit));
+    expect(confirmGeneration).toHaveBeenCalledWith({
+      resource_type: "series", resource_id: activeSeries.id, operation: "generate_series_digest",
+    });
+    expect(api.generateSeriesDigest).not.toHaveBeenCalled();
+    expect(submit).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await act(async () => fireEvent.click(submit));
+    expect(api.generateSeriesDigest).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "取消生成" })).toBeNull();
   });
 
   it("keeps previous Markdown through failure, cancels and reloads after success", async () => {

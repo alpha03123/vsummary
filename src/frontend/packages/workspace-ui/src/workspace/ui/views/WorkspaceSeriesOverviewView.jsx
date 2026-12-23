@@ -102,7 +102,7 @@ export function WorkspaceSeriesOverviewView({ activeSeries, ui, citationFocus, o
 
   return (
     <div style={{ "--content-sticky-gap": "1rem" }} className="ml-auto w-full max-w-[calc(48rem+11rem+10rem)] pb-24">
-      {host.features?.seriesDigest && <SeriesDigest series={activeSeries} />}
+      {host.features?.seriesDigest && <SeriesDigest key={activeSeries.id} series={activeSeries} />}
       <div className="relative z-40 mt-8 flex max-w-3xl flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <h2 className="text-base font-bold text-strong">各集概括</h2>
         <WorkspaceVideoScopePicker videos={videos} value={selected?.id ?? "all"} onChange={selectVideo} />

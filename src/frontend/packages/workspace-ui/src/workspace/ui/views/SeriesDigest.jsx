@@ -48,6 +48,9 @@ export function SeriesDigest({ series }) {
       if (jobId) {
         await api.cancelDurableJob(jobId);
       } else {
+        if (host.confirmGeneration && !await host.confirmGeneration({
+          resource_type: "series", resource_id: series.id, operation: "generate_series_digest",
+        })) return;
         const job = await api.generateSeriesDigest(series.id);
         setJobId(job.job_id);
       }

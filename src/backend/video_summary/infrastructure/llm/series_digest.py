@@ -50,17 +50,14 @@ def _batches(inputs: list[_Batch], budget: int) -> list[_Batch]:
     return batches
 
 
-async def generate_series_digest(workspace, series_id: str, gateway, context, reporter) -> None:
-    reporter.update("prepare", 5, "正在整理各集概括")
-    source = workspace.series_digest_source(series_id, include_summaries=True)
-    if not source or not source.summaries:
-        raise LookupError("系列中还没有可用的单集概括。")
+def plan_series_digest(source, context, output_language):
+    """Share the exact input records, prompts and split points with host estimators."""
     inputs = []
     for summary, brief in zip(source.summaries, compact_series_summaries(source.summaries), strict=True):
         record = {**brief, "core_problem": summary.get("core_problem"), "key_takeaways": summary.get("key_takeaways")}
         inputs.append(_Batch((summary["title"],), json.dumps(record, ensure_ascii=False)))
 
-    language = build_output_language_rule(gateway.output_language)
+    language = build_output_language_rule(output_language)
     attribution = "来源只用视频标题或标题中的集数，不按顺序编号。"
     instruction = (
         f"用一句话概括《{source.title}》的主线，再按主题合并多集要点，说明它们之间的联系。"
@@ -70,7 +67,15 @@ async def generate_series_digest(workspace, series_id: str, gateway, context, re
     batch_instruction = "简明归纳本批资料，保留各重点对应的来源。" + attribution + language
     budget = int((context.window_tokens - context.reserved_output_tokens) * context.direct_summary_threshold_ratio)
     budget -= max(estimate_tokens(instruction), estimate_tokens(batch_instruction))
-    batches = _batches(inputs, budget)
+    return _batches(inputs, budget), budget, instruction, batch_instruction
+
+
+async def generate_series_digest(workspace, series_id: str, gateway, context, reporter) -> None:
+    reporter.update("prepare", 5, "正在整理各集概括")
+    source = workspace.series_digest_source(series_id, include_summaries=True)
+    if not source or not source.summaries:
+        raise LookupError("系列中还没有可用的单集概括。")
+    batches, budget, instruction, batch_instruction = plan_series_digest(source, context, gateway.output_language)
     start = 15
     while True:
         prompt = instruction if len(batches) == 1 else batch_instruction
