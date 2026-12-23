@@ -25,7 +25,7 @@ from PIL import Image, ImageChops, ImageStat
 
 from backend.video_summary.generation.ports import NoVideoFramesError
 from backend.video_summary.infrastructure.media_tools import FfmpegMediaProcessor
-from backend.video_summary.infrastructure.visual_frame_pool import frame_extraction_slot
+from backend.video_summary.infrastructure.visual_frame_pool import _EXTRACTION_SLOTS
 from backend.video_summary.library.usecases.courseware import ExtractedCourseware, ExtractedSlideFile
 
 
@@ -77,7 +77,7 @@ class FfmpegCoursewareExtractor:
         *,
         on_progress: Callable[[str, float, str], None] | None = None,
     ) -> ExtractedCourseware:
-        with frame_extraction_slot():
+        with _EXTRACTION_SLOTS:
             return self._extract_locked(video_path, output_dir, on_progress=on_progress)
 
     def _extract_locked(
