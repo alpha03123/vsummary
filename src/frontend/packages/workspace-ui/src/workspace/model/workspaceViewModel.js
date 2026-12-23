@@ -40,6 +40,7 @@ function asVideoCard(value, label) {
     processed: Boolean(record.processed),
     hasTranscript: Boolean(record.has_transcript),
     status: asString(record.status, `${label}.status`),
+    summaryVersion: record.summary_version,
     coreProblem: asOptionalString(record.core_problem),
     isLinked: Boolean(record.is_linked),
     sourceId: typeof record.source_id === "string" ? record.source_id : "",

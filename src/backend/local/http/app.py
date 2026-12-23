@@ -8,6 +8,7 @@ from backend.api.common.app import lifespan as core_lifespan
 
 from backend.api.common.app import create_app as create_common_app
 from backend.api.di.bootstrap import ApiContainer
+from backend.api.routes.videos import digest_router
 from backend.api.http.static_assets import mount_frontend_dist
 from backend.local.routes.cookie_login import router as cookie_login_router
 from backend.local.routes.chaoxing import router as chaoxing_router
@@ -33,6 +34,7 @@ def create_app(container: ApiContainer, *, frontend_root: Path | None = None):
 
     application = create_common_app(container)
     application.router.lifespan_context = local_lifespan
+    application.include_router(digest_router)
     application.include_router(settings_router)
     application.include_router(cookie_login_router)
     application.include_router(local_import_router)

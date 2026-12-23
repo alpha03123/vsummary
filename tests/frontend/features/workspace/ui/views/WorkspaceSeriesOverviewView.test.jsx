@@ -1,41 +1,10 @@
 import { WorkspaceSeriesOverviewView } from "@workspace/workspace/ui/views/WorkspaceSeriesOverviewView";
 import { WorkspaceProvider } from "@workspace/runtime/WorkspaceProvider";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-const intersections = new Map();
-
-beforeEach(() => {
-  vi.stubGlobal("IntersectionObserver", class {
-    constructor(callback) {
-      this.callback = callback;
-      intersections.set(this, new Set());
-    }
-    observe(target) {
-      intersections.get(this).add(target);
-    }
-    unobserve(target) {
-      intersections.get(this).delete(target);
-    }
-    disconnect() {
-      intersections.delete(this);
-    }
-  });
-});
-
-afterEach(() => {
-  intersections.clear();
-  vi.unstubAllGlobals();
-});
-
-function approachNextVideo() {
-  return act(async () => {
-    for (const [observer, targets] of intersections) {
-      for (const target of targets) {
-        observer.callback([{ target, isIntersecting: true, boundingClientRect: target.getBoundingClientRect() }]);
-      }
-    }
-  });
+function expand(title) {
+  fireEvent.click(screen.getByRole("button", { name: title }));
 }
 
 const activeSeries = {
@@ -67,8 +36,8 @@ function createSummary(title) {
   };
 }
 
-function renderView({ loadVideoSummary, citationFocus }) {
-  const host = { api: { loadVideoSummary, resourceUrl: (path) => path, dispose: vi.fn() }, storage: localStorage };
+function renderView({ loadVideoSummary, citationFocus, api, features }) {
+  const host = { features, api: { ...api, loadVideoSummary, resourceUrl: (path) => path, dispose: vi.fn() }, storage: localStorage };
   const view = (series) => (
     <WorkspaceProvider host={host}>
       <WorkspaceSeriesOverviewView activeSeries={series} ui={{ showTakeaways: true }} citationFocus={citationFocus} />
@@ -79,12 +48,49 @@ function renderView({ loadVideoSummary, citationFocus }) {
 }
 
 describe("WorkspaceSeriesOverviewView", () => {
-  it("loads on approach, reuses unchanged summaries and refreshes only the revised video", async () => {
+  it("does not call digest endpoints for a host without the feature", () => {
+    const api = { loadSeriesDigest: vi.fn() };
+    renderView({ api });
+    expect(api.loadSeriesDigest).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "生成全局概括" })).toBeNull();
+  });
+
+  it("keeps previous Markdown through failure, cancels and reloads after success", async () => {
+    let emit;
+    const api = {
+      loadSeriesDigest: vi.fn().mockResolvedValueOnce({ content: "**旧版**", stale: true })
+        .mockResolvedValue({ content: "新版" }),
+      generateSeriesDigest: vi.fn().mockResolvedValue({ job_id: "job" }),
+      subscribeDurableJobProgress: vi.fn((_, listener) => { emit = listener; return vi.fn(); }),
+      cancelDurableJob: vi.fn(),
+    };
+    renderView({ api, features: { seriesDigest: true } });
+    await screen.findByText("旧版");
+    expect(api.generateSeriesDigest).not.toHaveBeenCalled();
+    expand("重新生成");
+    await screen.findByRole("button", { name: "取消生成" });
+    await act(() => emit({ status: "failed", error: "超时" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("超时");
+    expect(screen.getByText("旧版")).toBeInTheDocument();
+    expand("重新生成");
+    fireEvent.click(await screen.findByRole("button", { name: "取消生成" }));
+    expect(api.cancelDurableJob).toHaveBeenCalledWith("job");
+    await act(() => emit({ status: "cancelled" }));
+    expand("重新生成");
+    await screen.findByRole("button", { name: "取消生成" });
+    await act(() => emit({ status: "completed" }));
+    await screen.findByText("新版");
+    expect(screen.queryByText("旧版")).toBeNull();
+  });
+
+  it("loads only expanded episodes, reuses unchanged summaries and refreshes only the revised video", async () => {
     const loadVideoSummary = vi.fn(async (_, id) => createSummary(id));
     const { refresh } = renderView({ loadVideoSummary });
+    expect(loadVideoSummary).not.toHaveBeenCalled();
+    expand("第一讲");
     await screen.findByText("video-1");
     expect(loadVideoSummary).toHaveBeenCalledTimes(1);
-    await approachNextVideo();
+    expand("第二讲");
     await screen.findByText("video-2");
     expect(loadVideoSummary).toHaveBeenCalledTimes(2);
 
@@ -93,7 +99,7 @@ describe("WorkspaceSeriesOverviewView", () => {
     const changed = structuredClone(activeSeries);
     changed.videos[1].updatedAt = "2026-12-17T12:00:00";
     refresh(changed);
-    await approachNextVideo();
+
     await screen.findByText("video-2");
     expect(loadVideoSummary.mock.calls.map(([, id]) => id)).toEqual(["video-1", "video-2", "video-2"]);
   });
@@ -101,6 +107,7 @@ describe("WorkspaceSeriesOverviewView", () => {
   it("aborts stale requests when the reader switches videos or leaves the panel", async () => {
     const loadVideoSummary = vi.fn(() => new Promise(() => {}));
     const { unmount } = renderView({ loadVideoSummary });
+    expand("第一讲");
     const firstSignal = loadVideoSummary.mock.calls[0][2];
     fireEvent.click(screen.getByRole("button", { name: "选择视频概括" }));
     fireEvent.click(screen.getByRole("option", { name: "第二讲" }));
@@ -118,10 +125,11 @@ describe("WorkspaceSeriesOverviewView", () => {
       .mockRejectedValueOnce(new Error("读取失败"))
       .mockResolvedValueOnce(createSummary("第二讲概况"));
     renderView({ loadVideoSummary });
+    expand("第一讲");
     await screen.findByText("第一讲概况");
-    await approachNextVideo();
+    expand("第二讲");
     fireEvent.click(await screen.findByRole("button", { name: "重新读取概括" }));
-    await approachNextVideo();
+
     await screen.findByText("第二讲概况");
     expect(loadVideoSummary.mock.calls.map(([, id]) => id)).toEqual(["video-1", "video-2", "video-2"]);
   });
@@ -164,8 +172,9 @@ describe("WorkspaceSeriesOverviewView", () => {
       loadVideoSummary: vi.fn().mockResolvedValueOnce(firstSummary).mockResolvedValueOnce(secondSummary),
     });
 
+    expand("第一讲");
     await screen.findByText("第一讲概况");
-    await approachNextVideo();
+    expand("第二讲");
     await screen.findByText("第二讲概况");
     expect(document.getElementById("overview-transcript-video-1-chapter-1")).toBeInTheDocument();
     expect(document.getElementById("overview-transcript-video-2-chapter-1")).toBeInTheDocument();

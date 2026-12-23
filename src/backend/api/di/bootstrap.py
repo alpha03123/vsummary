@@ -54,6 +54,9 @@ from backend.video_summary.infrastructure.persistence.sql_generation_adapters im
 )
 from backend.video_summary.infrastructure.series_mindmap_workflow import ConfiguredSeriesMindmapWorkflow
 from backend.video_summary.infrastructure.llm.litellm_knowledge_card_generator import ConfiguredKnowledgeCardGenerator
+from backend.shared.llm.usage import LlmUsageCategory
+from backend.video_summary.infrastructure.video_summary_runtime import build_litellm_completion_gateway
+from backend.video_summary.infrastructure.llm.series_digest import generate_series_digest
 from backend.video_summary.infrastructure.llm.litellm_study_plan_generator import ConfiguredStudyPlanGenerator
 from backend.video_summary.library.usecases.study_plan import GenerateStudyPlan, validate_daily_minutes
 from backend.video_summary.infrastructure.courseware_extractor import FfmpegCoursewareExtractor
@@ -315,8 +318,16 @@ def build_workspace_services(
         if mindmap is None:
             raise LookupError("Series has no generated summaries; cannot generate a mindmap.")
 
+    async def run_series_digest_job(claim, reporter) -> None:
+        effective = load_effective_settings(config_path, root_dir)
+        gateway = build_litellm_completion_gateway(
+            effective, usage_recorder=usage_store, usage_category=LlmUsageCategory.GENERATION,
+        )
+        await generate_series_digest(workspace, claim.resource_id, gateway, effective.agent_context, reporter)
+
     operation_handlers = {
         "generate_video_mindmap": run_video_mindmap_job,
+        "generate_series_digest": run_series_digest_job,
         "generate_series_mindmap": run_series_mindmap_job,
     }
     resolved_knowledge_card_generator = knowledge_card_generator or ConfiguredKnowledgeCardGenerator(

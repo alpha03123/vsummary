@@ -55,6 +55,7 @@ class VideoCardResponse(BaseModel):
     cover_url: str = ""
     duration_seconds: float | None = None
     updated_at: str = ""
+    summary_version: int | None = None
 
     @classmethod
     def from_model(cls, video: LibraryVideoCardDTO) -> "VideoCardResponse":
@@ -83,6 +84,7 @@ class VideoCardResponse(BaseModel):
             cover_url=video.cover_url,
             duration_seconds=video.duration_seconds,
             updated_at=video.updated_at,
+            summary_version=video.summary_version,
         )
 
 class SeriesResponse(BaseModel):

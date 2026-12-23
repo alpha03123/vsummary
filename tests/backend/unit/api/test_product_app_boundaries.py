@@ -20,6 +20,7 @@ class ProductAppBoundaryTests(unittest.TestCase):
 
         self.assertNotIn("/api/import/local/select", schema["paths"])
         self.assertNotIn("/api/linked/bilibili/cookie/init", schema["paths"])
+        self.assertNotIn("/api/series/{series_id}/digest/generate", schema["paths"])
         self.assertNotIn("/api/application-update", schema["paths"])
         self.assertEqual(client.get("/api/import/local/select").status_code, 404)
         self.assertEqual(client.get("/mcp").status_code, 404)
@@ -38,6 +39,7 @@ class ProductAppBoundaryTests(unittest.TestCase):
 
         self.assertIn("/api/import/local/select", schema["paths"])
         self.assertIn("/api/linked/bilibili/cookie/init", schema["paths"])
+        self.assertIn("/api/series/{series_id}/digest/generate", schema["paths"])
         self.assertIn("/api/application-update", schema["paths"])
         self.assertIn("/mcp", {getattr(route, "path", None) for route in client.app.routes})
 

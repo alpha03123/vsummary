@@ -331,10 +331,10 @@ def _should_use_direct_summary(
     available_tokens = max(1, context_window_tokens - reserved_output_tokens)
     direct_summary_budget = max(1, int(available_tokens * direct_summary_threshold_ratio))
     direct_prompt = build_transcript_document_prompt(video, transcript, max_visual_frames)
-    return _estimate_tokens(direct_prompt) <= direct_summary_budget
+    return estimate_tokens(direct_prompt) <= direct_summary_budget
 
 
-def _estimate_tokens(value: str) -> int:
+def estimate_tokens(value: str) -> int:
     """粗略估算一段字符串的 token 数。
 
     采用"UTF-8 字节数 / 3"近似，仅用于在送入 LLM 之前判断是否会超窗口；

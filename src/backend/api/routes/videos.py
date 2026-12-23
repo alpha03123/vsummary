@@ -67,6 +67,7 @@ from backend.video_summary.library.usecases.summary_generation import Generation
 from backend.video_summary.infrastructure.storage.mindmap_export import render_mindmap_html, render_mindmap_markdown
 
 router = APIRouter()
+digest_router = APIRouter(prefix="/api/series/{series_id}/digest")
 LOGGER = logging.getLogger(__name__)
 
 
@@ -1452,6 +1453,48 @@ def export_video_courseware_pdf(series_id: str, video_id: str, container: Worksp
     )
 
 
+def _digest_source(container, series_id):
+    source = container.linked_series_workspace.series_digest_source(series_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="系列不存在")
+    return source
+
+
+@digest_router.get("")
+def get_series_digest(series_id: str, container: WorkspaceServicesDep, job_repository: JobRepositoryDep):
+    job = job_repository.latest_for_resource(
+        workspace_id=container.workspace_id, resource_id=series_id, operations=("generate_series_digest",),
+    )
+    source = _digest_source(container, series_id)
+    active = job and job.status not in {"succeeded", "failed", "cancelled"}
+    return {"content": source.content, "stale": source.stale, "job_id": job.id if active else None,
+            "error": job.failure_detail if job and job.status == "failed" else None}
+
+
+@digest_router.post("/generate")
+def generate_series_digest(series_id: str, container: WorkspaceServicesDep, job_repository: JobRepositoryDep):
+    source = _digest_source(container, series_id)
+    if not any(version is not None for version in source.versions.values()):
+        raise HTTPException(status_code=400, detail="请先生成至少一集的 AI 概括。")
+    return _submit_series_generation(container, job_repository, series_id, "generate_series_digest", {})
+
+
+@digest_router.get("/export")
+def export_series_digest(series_id: str, container: WorkspaceServicesDep, format: str = "md"):
+    source = _digest_source(container, series_id)
+    if not source.content:
+        raise HTTPException(status_code=404, detail="尚未生成全局概括")
+    name = f"{clean_filename_stem(source.title)}-全局概括"
+    if format == "html":
+        from markdown_it import MarkdownIt
+
+        body = MarkdownIt("commonmark", {"html": False}).render(source.content)
+        return _html_response('<!doctype html><meta charset="utf-8">' + body, name + ".html")
+    if format != "md":
+        raise HTTPException(status_code=400, detail="仅支持 md / html")
+    return _markdown_response(source.content, name + ".md")
+
+
 @router.get("/api/series/{series_id}/mindmap")
 def get_series_mindmap(series_id: str, container: WorkspaceServicesDep) -> dict[str, object]:
     mindmap = container.get_series_mindmap.run(series_id)
@@ -1483,14 +1526,19 @@ def generate_series_mindmap(
         HTTPException(400): 系列下没有已生成概况的视频。
         HTTPException(409): 该系列思维导图正在生成中。
     """
+    return _submit_series_generation(container, job_repository, series_id, "generate_series_mindmap",
+                                     {"max_depth": request.max_depth})
+
+
+def _submit_series_generation(container, job_repository, series_id, operation, options):
     try:
         submitted = job_repository.submit(
             workspace_id=container.workspace_id,
             resource_type="series",
             resource_id=series_id,
-            operation="generate_series_mindmap",
-            request_payload={"series_id": series_id, "max_depth": request.max_depth},
-            active_key=f"series:{series_id}:generate_series_mindmap",
+            operation=operation,
+            request_payload={"series_id": series_id, **options},
+            active_key=f"series:{series_id}:{operation}",
             idempotency_scope_id=None,
             idempotency_key=None,
         )
@@ -1498,7 +1546,7 @@ def generate_series_mindmap(
         active = job_repository.active_for_resource(
             workspace_id=container.workspace_id,
             resource_id=series_id,
-            operation="generate_series_mindmap",
+            operation=operation,
         )
         if active is None:
             raise HTTPException(status_code=409, detail=str(error)) from error

@@ -84,7 +84,7 @@ class IndexRefreshPlan:
 
 
 # Series operations that read every video's summary once, rather than processing videos one by one.
-SERIES_WIDE_OPERATIONS = frozenset({"generate_series_mindmap", "generate_series_study_plan"})
+SERIES_WIDE_OPERATIONS = frozenset({"generate_series_mindmap", "generate_series_digest", "generate_series_study_plan"})
 
 
 class SqlJobRepository:
@@ -836,7 +836,7 @@ class SqlJobRepository:
             job = session.scalar(
                 select(Job)
                 .where(Job.workspace_id == workspace_id, Job.resource_id == resource_id, Job.operation.in_(operations))
-                .order_by(Job.created_at.desc())
+                .order_by(Job.created_at.desc(), Job.id.desc())
                 .limit(1)
             )
             return _snapshot(job) if job is not None else None

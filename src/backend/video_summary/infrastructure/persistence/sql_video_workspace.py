@@ -33,6 +33,7 @@ from backend.video_summary.infrastructure.persistence.sql_rag_source import SqlR
 from backend.video_summary.generation.renderers import parse_markdown
 from backend.video_summary.library.markdown_exports import parse_transcript_markdown
 from backend.video_summary.library.models import (
+    SeriesDigestSource,
     AiSummaryVisualEvidenceDTO, ChapterCardDTO, KnowledgeCardDTO, LibrarySeriesDTO, LibraryVideoCardDTO, TranscriptSegmentDTO,
     VideoChapterCardsDTO, VideoKnowledgeCardsDTO, VideoMindmapDTO, VideoNoteDTO,
     VideoAiSummaryDTO, VideoAiSummaryVisualEvidenceDTO, VideoNotesDTO, VideoSourceDTO, VideoSummaryDTO, VideoTranscriptDTO, VideoWorkspaceToolsDTO, WorkspaceDTO, WorkspaceToolDTO,
@@ -120,12 +121,13 @@ class SqlVideoWorkspace:
             series = session.execute(text("""SELECT s.id,s.title,s.source_kind,s.external_source_url,m.payload AS linked_payload
                 FROM series s LEFT JOIN linked_series_metadata m ON m.series_id=s.id
                 WHERE s.workspace_id=:workspace AND s.deleted_at IS NULL AND s.import_published=1 ORDER BY s.position,s.created_at"""), {"workspace": self._workspace_id}).mappings().all()
-            videos = session.execute(text("""SELECT v.id,v.series_id,v.title,v.source_kind,v.external_source_id,v.content_version,v.updated_at,m.blob_key,e.source_path AS external_path,t.video_id AS transcript_video_id,t.duration_ms,su.video_id AS summary_video_id
+            videos = session.execute(text("""SELECT v.id,v.series_id,v.title,v.source_kind,v.external_source_id,v.content_version,v.updated_at,m.blob_key,e.source_path AS external_path,t.video_id AS transcript_video_id,t.duration_ms,su.video_id AS summary_video_id,su.content_version AS summary_version,
+                JSON_UNQUOTE(JSON_EXTRACT(su.payload, '$.core_problem')) AS core_problem
                 FROM videos v JOIN series s ON s.id=v.series_id LEFT JOIN media_objects m ON m.video_id=v.id AND m.state='ready'
                 LEFT JOIN external_media_references e ON e.video_id=v.id
                 LEFT JOIN transcripts t ON t.video_id=v.id
                 LEFT JOIN summaries su ON su.video_id=v.id
-                WHERE s.workspace_id=:workspace AND s.deleted_at IS NULL AND s.import_published=1 AND v.deleted_at IS NULL ORDER BY v.created_at"""), {"workspace": self._workspace_id}).mappings().all()
+                WHERE s.workspace_id=:workspace AND s.deleted_at IS NULL AND s.import_published=1 AND v.deleted_at IS NULL ORDER BY v.created_at,v.id"""), {"workspace": self._workspace_id}).mappings().all()
             # A stored platform cover wins; otherwise the first chapter screenshot stands in.
             covers: dict[str, tuple[str, str]] = {}
             for row in session.execute(text("""SELECT a.video_id,a.kind,a.sha256 FROM artifacts a
@@ -145,6 +147,8 @@ class SqlVideoWorkspace:
             source_type = ("audio" if Path(video["external_path"]).suffix.lower() in AUDIO_SUFFIXES else "video") if video["external_path"] is not None else ("video" if linked or source is not None else video["source_kind"])
             by_series.setdefault(video["series_id"], []).append(LibraryVideoCardDTO(
                 id=video["id"], title=video["title"], source_name=Path(video["external_path"] or video["blob_key"] or "media").name,
+                summary_version=video["summary_version"],
+                core_problem=video["core_problem"] or "",
                 processed=video["summary_video_id"] is not None, status="source_missing" if missing_external else ("ready" if video["content_version"] > 0 else ("linked" if linked else "pending")),
                 has_transcript=video["transcript_video_id"] is not None, source_type=source_type,
                 is_linked=linked,
@@ -637,6 +641,40 @@ class SqlVideoWorkspace:
                 raise LookupError("Series does not exist.")
             session.execute(text("""INSERT INTO series_catalogs (series_id,payload,created_at,updated_at) VALUES (:series,CAST(:payload AS JSON),NOW(),NOW())
                 ON DUPLICATE KEY UPDATE payload=VALUES(payload),updated_at=NOW()"""), {"series": series_id, "payload": json.dumps(payload, ensure_ascii=False)})
+
+    def series_digest_source(self, series_id: str, *, include_summaries: bool = False) -> SeriesDigestSource | None:
+        """Read a consistent input snapshot. Unprocessed videos also count for change detection."""
+        with self._sessions() as session:
+            series = session.execute(text("""SELECT s.title,d.content,d.versions FROM series s
+                LEFT JOIN series_digests d ON d.series_id=s.id
+                WHERE s.id=:series AND s.workspace_id=:workspace AND s.deleted_at IS NULL AND s.import_published=1"""),
+                {"series": series_id, "workspace": self._workspace_id}).mappings().first()
+            if series is None:
+                return None
+            fields = ",v.title,su.payload" if include_summaries else ""
+            rows = session.execute(text(f"""SELECT v.id,su.content_version{fields} FROM videos v
+                LEFT JOIN summaries su ON su.video_id=v.id
+                WHERE v.series_id=:series AND v.deleted_at IS NULL ORDER BY v.created_at,v.id"""),
+                {"series": series_id}).mappings().all()
+        versions = {row["id"]: row["content_version"] for row in rows}
+        summaries = [
+            {**_json_object(row["payload"]), "title": row["title"], "episode": index}
+            for index, row in enumerate(rows, 1) if include_summaries and row["content_version"] is not None
+        ]
+        return SeriesDigestSource(
+            title=series["title"], content=series["content"], versions=versions, summaries=summaries,
+            stale=series["versions"] is not None and _json_object(series["versions"]) != versions,
+        )
+
+    def save_series_digest(self, series_id: str, *, content: str, versions: dict[str, int | None]) -> None:
+        with self._sessions.begin() as session:
+            require_execution_lease(session, self._workspace_id)
+            session.execute(text("""SELECT id FROM series WHERE id=:series AND workspace_id=:workspace
+                AND deleted_at IS NULL FOR UPDATE"""), {"series": series_id, "workspace": self._workspace_id}).scalar_one()
+            session.execute(text("""INSERT INTO series_digests (series_id,content,versions)
+                VALUES (:series,:content,CAST(:versions AS JSON))
+                ON DUPLICATE KEY UPDATE content=VALUES(content),versions=VALUES(versions)"""),
+                {"series": series_id, "content": content, "versions": json.dumps(versions)})
 
     def save_series_mindmap(self, series_id: str, *, mindmap: dict[str, Any]) -> None:
         with self._sessions.begin() as session:

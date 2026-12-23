@@ -93,6 +93,20 @@ class LiteLLMSeriesMindmapGenerator(SeriesMindmapGenerator):
         return payload.model_dump()
 
 
+def compact_series_summaries(video_summaries: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Keep the short description and chapter titles, excluding transcripts and visual evidence."""
+    return [
+        {
+            "title": s.get("title", ""),
+            "one_sentence_summary": s.get("one_sentence_summary", ""),
+            "chapter_titles": [
+                (c.get("title", "") or "")[:200] for c in (s.get("chapters", []) or []) if isinstance(c, dict)
+            ],
+        }
+        for s in video_summaries
+    ]
+
+
 def build_series_mindmap_prompt(
     *,
     series_title: str,
@@ -113,16 +127,7 @@ def build_series_mindmap_prompt(
         渲染完成的提示词字符串。
     """
     catalog_json = json.dumps(catalog, ensure_ascii=False, indent=2) if catalog else "（无系列目录）"
-    trimmed = [
-        {
-            "title": s.get("title", ""),
-            "one_sentence_summary": s.get("one_sentence_summary", ""),
-            "chapter_titles": [
-                (c.get("title", "") or "")[:200] for c in (s.get("chapters", []) or []) if isinstance(c, dict)
-            ],
-        }
-        for s in video_summaries
-    ]
+    trimmed = compact_series_summaries(video_summaries)
     prompt = SERIES_MINDMAP_PROMPT_TEMPLATE.format(
         series_title=series_title,
         series_catalog_json=catalog_json,
