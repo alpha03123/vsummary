@@ -14,24 +14,53 @@ import os
 import sys
 import wave
 from pathlib import Path
-from typing import Callable
+from threading import Lock
+from typing import TYPE_CHECKING, Callable
+from weakref import WeakValueDictionary
 
 import numpy as np
 
 from backend.video_summary.domain.models import Transcript, TranscriptSegment
 
+if TYPE_CHECKING:
+    from faster_whisper import WhisperModel
+
+_MODEL_LOCK = Lock()
+_MODELS: WeakValueDictionary[tuple[str, str, str], WhisperModel] = WeakValueDictionary()
 _CUDA_DLL_HANDLES: list[object] = []
 _CUDA_DLL_DIRS_READY = False
 _CHINESE_LANGUAGE_CODE = "zh"
 _CHINESE_SCRIPT_NORMALIZATION_IDENTITY = "opencc-t2s-v1"
 
 
+def _get_whisper_model(model_source: str, device: str, compute_type: str) -> WhisperModel:
+    """应用重建时复用现有模型，弱引用不延长模型的生命周期。"""
+    key = (model_source, device, compute_type)
+    with _MODEL_LOCK:
+        model = _MODELS.get(key)
+        if model is not None:
+            return model
+
+        if device == "cuda" and sys.platform == "win32":
+            # 避开 Windows 上 CT2 工作线程退出时 cudaFreeAsync 引发的原生崩溃。
+            os.environ.setdefault("CT2_CUDA_ALLOCATOR", "cub_caching")
+            _ensure_windows_cuda_dll_dirs()
+
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as error:
+            raise RuntimeError("faster-whisper is not installed.") from error
+
+        model = WhisperModel(model_source, device=device, compute_type=compute_type)
+        _MODELS[key] = model
+        return model
+
+
 class FasterWhisperTranscriber:
     """faster-whisper 转写器：在 GPU/CPU 上把音频转写为 `Transcript` 段。
 
     业务目的：单视频生成流程的核心步骤之一，把 16kHz 单声道音频切成带时间戳
-    的段落供后续总结/检索使用。本类在构造时就把模型加载到内存，因此调用方
-    通常以"全局单例/单 process 持有"的方式复用。
+    的段落供后续总结/检索使用。模型按来源、设备和精度共享，解码参数由各实例持有。
 
     Attributes:
         cache_identity: 由类名 + 关键参数（模型、设备、计算精度、转写模式、语言、提示词）
@@ -63,8 +92,6 @@ class FasterWhisperTranscriber:
             RuntimeError: faster-whisper 未安装，或要求 GPU 但未检测到 NVIDIA runtime。
         """
         resolved_device = _resolve_device(device)
-        if resolved_device == "cuda":
-            _ensure_windows_cuda_dll_dirs()
 
         self.cache_identity = "|".join(
             [
@@ -79,20 +106,11 @@ class FasterWhisperTranscriber:
                 _CHINESE_SCRIPT_NORMALIZATION_IDENTITY,
             ]
         )
-        try:
-            from faster_whisper import WhisperModel
-        except ImportError as error:
-            raise RuntimeError("faster-whisper is not installed.") from error
-
         self._language = None if language == "auto" else language
         self._configured_language = language
         self._decode_options = _build_decode_options(transcription_mode, initial_prompt)
         self._simplify_chinese: Callable[[str], str] | None = None
-        self._model = WhisperModel(
-            model_size,
-            device=resolved_device,
-            compute_type=compute_type,
-        )
+        self._model = _get_whisper_model(model_size, resolved_device, compute_type)
 
     def transcribe(
         self,
