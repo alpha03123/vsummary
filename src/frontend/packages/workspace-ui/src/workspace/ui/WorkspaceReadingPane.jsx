@@ -1,5 +1,5 @@
 import {useWorkspaceRuntime} from "../../runtime/WorkspaceProvider";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { WorkspaceStateBlock } from "./shared/WorkspaceStateBlock";
 import { WorkspaceToolGrid } from "./shared/WorkspaceToolGrid";
@@ -145,10 +145,12 @@ export function WorkspaceReadingPane({
   onRestoreAutomaticTranscript,
   onOpenCitationReference,
   onPanelSelectTool = null,
+  onDigestAvailability,
   embeddedInStudioPanel = false,
 }) {
  const {api,host}=useWorkspaceRuntime();
   const isStudioHome = toolId === "studio";
+  const [digestSeriesId, setDigestSeriesId] = useState(null);
   const isSeriesHome = toolId === "series-home";
   const isMindmapTool = toolId === "mindmap" || toolId === "series-mindmap";
   const isPlaygroundHome = isPlaygroundSeries(activeSeries) && !selectedVideo;
@@ -202,6 +204,7 @@ export function WorkspaceReadingPane({
                   aiGenerated={toolId !== "notes"}
                   onBack={() => onSelectTool("studio")}
                   exportActions={buildWorkspaceToolExportActions({
+                    digestAvailable: host.features?.seriesDigest && digestSeriesId === activeSeries?.id,
                     activeSeries,
                     notes,
                     summary,
@@ -261,8 +264,16 @@ export function WorkspaceReadingPane({
                     <WorkspaceSeriesOverviewView
                       key={activeSeries.id}
                       activeSeries={activeSeries}
-                      ui={ui}
-                      citationFocus={citationFocus}
+                      onAvailability={onDigestAvailability ?? setDigestSeriesId}
+                      onPlay={(videoId, request) => {
+                        if (host.features?.mediaPreview === false || activeSeries.videos.find(v => v.id === videoId)?.status === "source_missing") {
+                          onOpenVideoTool?.(activeSeries.id, videoId, "overview", { ...request, videoId });
+                        } else if (!Number.isFinite(request.seconds)) {
+                          onOpenVideoTool?.(activeSeries.id, videoId, "preview");
+                        } else {
+                          onSelectVideo(activeSeries.id, videoId, request);
+                        }
+                      }}
                       onOpenVideoOverview={(videoId) => {
                         if (onOpenVideoTool) {
                           onOpenVideoTool(activeSeries.id, videoId, "overview");

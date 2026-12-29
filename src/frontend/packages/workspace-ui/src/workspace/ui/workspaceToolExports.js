@@ -1,6 +1,13 @@
-function buildRawWorkspaceToolExportActions({ activeSeries, notes, summary, toolId, selectedVideo, tools }) {
+function buildRawWorkspaceToolExportActions({ activeSeries, digestAvailable, notes, summary, toolId, selectedVideo, tools }) {
   if (toolId === "series-overview") {
-    return buildSeriesExportActions(activeSeries);
+    const actions = buildSeriesExportActions(activeSeries);
+    if (!digestAvailable) return actions;
+    const url = `/api/series/${encodeURIComponent(activeSeries.id)}/digest/export`;
+    return [
+      { href: url + "?format=md", enabled: true, label: "全局概括 · Markdown" },
+      { href: url + "?format=html", enabled: true, label: "全局概括 · HTML（含画面）" },
+      ...actions,
+    ];
   }
   if (toolId === "series-mindmap" && activeSeries) {
     return buildMindmapExportActions(`/api/series/${encodeURIComponent(activeSeries.id)}/mindmap/export`);

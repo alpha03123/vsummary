@@ -16,6 +16,8 @@ from urllib.parse import quote
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from backend.api.adapters.job_status import durable_status
+from backend.video_summary.library.digest_exports import export_digest
+from backend.video_summary.library.series_digest import episode_previews
 
 from fastapi import APIRouter, Body, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -1466,15 +1468,12 @@ def get_series_digest(series_id: str, container: WorkspaceServicesDep, job_repos
         workspace_id=container.workspace_id, resource_id=series_id, operations=("generate_series_digest",),
     )
     source = _digest_source(container, series_id, include_summaries=True)
-    previews = {}
-    for summary in source.summaries:
-        images = [c["image_url"] for c in summary.get("chapters", []) if c.get("image_url")]
-        previews[summary["video_id"]] = {
-            "text": summary.get("one_sentence_summary") or summary.get("core_problem"),
-            "images": images[:2],
-        }
     active = job and job.status not in {"succeeded", "failed", "cancelled"}
-    return {"content": source.content, "previews": previews, "stale": source.stale, "job_id": job.id if active else None,
+    old, new = source.saved_versions or {}, source.versions
+    changes = {"added": len(new.keys() - old.keys()), "removed": len(old.keys() - new.keys()),
+               "updated": sum(old[k] != new[k] for k in old.keys() & new.keys())}
+    return {"content": source.content, "payload": source.payload, "episodes": episode_previews(source),
+            "changes": changes if source.stale else None, "stale": source.stale, "job_id": job.id if active else None,
             "error": job.failure_detail if job and job.status == "failed" else None}
 
 
@@ -1488,18 +1487,16 @@ def generate_series_digest(series_id: str, container: WorkspaceServicesDep, job_
 
 @digest_router.get("/export")
 def export_series_digest(series_id: str, container: WorkspaceServicesDep, format: str = "md"):
-    source = _digest_source(container, series_id)
+    source = _digest_source(container, series_id, include_summaries=True)
     if not source.content:
         raise HTTPException(status_code=404, detail="尚未生成全局概括")
     name = f"{clean_filename_stem(source.title)}-全局概括"
-    if format == "html":
-        from markdown_it import MarkdownIt
-
-        body = MarkdownIt("commonmark", {"html": False}).render(source.content)
-        return _html_response('<!doctype html><meta charset="utf-8">' + body, name + ".html")
-    if format != "md":
+    if format not in {"html", "md"}:
         raise HTTPException(status_code=400, detail="仅支持 md / html")
-    return _markdown_response(source.content, name + ".md")
+    body = export_digest(source, episode_previews(source), container.linked_series_workspace, html=format == "html")
+    if format == "html":
+        return _html_response(body, name + ".html")
+    return _markdown_response(body, name + ".md")
 
 
 @router.get("/api/series/{series_id}/mindmap")

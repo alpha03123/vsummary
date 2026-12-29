@@ -6,7 +6,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.local.routes import local_import
-from backend.video_summary.infrastructure.llm.series_digest import resolve_digest_links
+from backend.video_summary.library.series_digest import Digest, bind_digest, episode_previews
+from backend.video_summary.library.models import SeriesDigestSource
 
 
 def test_stream_reports_completed_files_and_distinguishes_failure_from_success():
@@ -44,7 +45,30 @@ def test_folder_import_keeps_supported_files_and_checks_all_volumes(tmp_path, mo
 
 
 def test_digest_references_use_identity_even_for_duplicate_titles():
-    records = [{"title": "实验", "video_id": key} for key in ("a", "b")]
-    assert resolve_digest_links("[实验](#ref-2)", records) == "[实验](#video-b)"
+    records = [{"title": "实验", "video_id": key, "chapters": [{"title": "结果", "start_seconds": 24}]} for key in ("a", "b")]
+    draft = Digest(kind="topic", intro="结果", insights=[{"text": "对比", "sources": [{"ref": 1}, {"ref": 2, "c": 1}]}])
+    source = bind_digest(draft, records)["insights"][0]["sources"][1]
+    assert source == {"video_id": "b", "start_seconds": 24, "chapter_title": "结果"}
     with pytest.raises(ValueError):
-        resolve_digest_links("[实验](#ref-0)", records)
+        bind_digest(draft, records[:1])
+
+
+def test_long_course_groups_cover_each_video_once_in_order():
+    rows = [{"video_id": str(i), "title": str(i)} for i in range(1, 38)]
+    groups = [{"title": str(a), "summary": "阶段", "episodes": list(range(a, b))}
+              for a, b in [(1, 14), (14, 29), (29, 38)]]
+    draft = Digest(kind="course", intro="主线", groups=groups)
+    bound = bind_digest(draft, rows)
+    assert [v for g in bound["groups"] for v in g["episodes"]] == [r["video_id"] for r in rows]
+    draft.groups[1].episodes[0] = 13
+    with pytest.raises(ValueError):
+        bind_digest(draft, rows)
+
+
+def test_updated_episode_discards_obsolete_frame_picks_and_uses_real_frame_time():
+    chapters = [dict(image_url=f"/{i}.jpg", start_seconds=i * 100, end_seconds=i * 100 + i,
+                     image_timestamp_seconds=i * 100 + 0.25) for i in range(1, 4)]
+    source = SeriesDigestSource(title="test", content="旧", versions={"v": 2}, saved_versions={"v": 1},
+                                summaries=[dict(video_id="v", title="示例", chapters=chapters)],
+                                payload={"key_chapters": {"v": [5]}}, stale=True)
+    assert [i["start_seconds"] for i in episode_previews(source)[0]["images"]] == [200.25, 300.25]

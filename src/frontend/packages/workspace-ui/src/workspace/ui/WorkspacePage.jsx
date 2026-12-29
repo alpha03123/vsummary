@@ -352,13 +352,15 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
   // From a series view ("进入视频概括" / "进入视频笔记"): select the video, then show the tool once the
   // video scope is active. Setting it right away does nothing — the series scope rejects video tools.
   const [pendingVideoTool, setPendingVideoTool] = useState(null);
-  function openVideoTool(seriesId, videoId, toolId) {
-    setPendingVideoTool({ videoId, toolId });
+  const [digestSeriesId, setDigestSeriesId] = useState(null);
+  function openVideoTool(seriesId, videoId, toolId, citation = null) {
+    setPendingVideoTool({ videoId, toolId, citation });
     actions.selectVideo(seriesId, videoId);
   }
   useEffect(() => {
     if (!pendingVideoTool || studioScope !== "video" || selectedVideo?.id !== pendingVideoTool.videoId) return;
     setPendingVideoTool(null);
+    if (pendingVideoTool.citation) chat.openCitationReference(pendingVideoTool.citation);
     const existing = getStudioPanelIds(layout.studioLayout).find((panelId) => (layout.panelTools[panelId] ?? getPanelType(panelId)) === pendingVideoTool.toolId);
     if (existing) {
       setFocusedPanel(existing);
@@ -368,6 +370,12 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
   }, [pendingVideoTool, studioScope, selectedVideo?.id]);
 
   function openChatCitationReference(reference) {
+    if (studioScope === "series" && reference?.videoId) {
+      if (activeSeries?.videos.some((video) => video.id === reference.videoId)) {
+        openVideoTool(activeSeries.id, reference.videoId, "overview", reference);
+      }
+      return;
+    }
     chat.openCitationReference(reference);
   }
 
@@ -486,7 +494,7 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
       return <WorkspaceChatPanel {...chatPanelProps} />;
     }
     if (toolId === "series-overview" || toolId === "series-mindmap" || toolId === "series-notes" || toolId === "series-study-plan") {
-      return <WorkspaceVideoScopePane page={page} panelToolId={toolId} onPanelSelectTool={(nextTool) => setPanelTool(panelId, nextTool)} onOpenVideoTool={openVideoTool} embeddedInStudioPanel />;
+      return <WorkspaceVideoScopePane page={page} panelToolId={toolId} onPanelSelectTool={(nextTool) => setPanelTool(panelId, nextTool)} onOpenVideoTool={openVideoTool} onDigestAvailability={setDigestSeriesId} embeddedInStudioPanel />;
     }
     return <WorkspaceVideoScopePane page={page} panelToolId={toolId} onPanelSelectTool={(nextTool) => setPanelTool(panelId, nextTool)} embeddedInStudioPanel onOpenSeriesStudyPlan={openSeriesStudyPlan} playbackTime={keepPlayhead ? playbackTime : null} playerRef={playerRef} followOverviewPlayback={followOverviewPlayback} onFollowOverviewPlaybackChange={setFollowOverviewPlayback} />;
   }
@@ -521,6 +529,7 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
       return null;
     }
     const exportActions = buildWorkspaceToolExportActions({ resourceUrl:api.resourceUrl,allowedExports:host.exportOptions,
+      digestAvailable: host.features?.seriesDigest && digestSeriesId === activeSeries?.id,
       activeSeries,
       notes,
       summary,

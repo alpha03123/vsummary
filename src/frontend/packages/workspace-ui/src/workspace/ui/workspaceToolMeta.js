@@ -88,7 +88,7 @@ export const TOOL_TILES = {
 export const SERIES_TOOL_TILES = {
   "series-overview": {
     label: "全局 AI 概括",
-    description: "阅读系列重点与各集概括",
+    description: "了解系列主线，从关键结论回到相关视频",
     icon: FileText,
     ...SHARED_TOOL_VISUALS,
   },

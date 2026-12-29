@@ -693,37 +693,43 @@ class SqlVideoWorkspace:
     def series_digest_source(self, series_id: str, *, include_summaries: bool = False) -> SeriesDigestSource | None:
         """Read a consistent input snapshot. Unprocessed videos also count for change detection."""
         with self._sessions() as session:
-            series = session.execute(text("""SELECT s.title,d.content,d.versions FROM series s
+            series = session.execute(text("""SELECT s.title,d.content,d.versions,d.payload,l.payload AS linked FROM series s
+                LEFT JOIN linked_series_metadata l ON l.series_id=s.id
                 LEFT JOIN series_digests d ON d.series_id=s.id
                 WHERE s.id=:series AND s.workspace_id=:workspace AND s.deleted_at IS NULL AND s.import_published=1"""),
                 {"series": series_id, "workspace": self._workspace_id}).mappings().first()
             if series is None:
                 return None
-            fields = ",v.title,su.payload" if include_summaries else ""
+            fields = ",v.title,v.external_source_id,su.payload,v.duration_ms" if include_summaries else ""
             rows = session.execute(text(f"""SELECT v.id,su.content_version{fields} FROM videos v
                 LEFT JOIN summaries su ON su.video_id=v.id
                 WHERE v.series_id=:series AND v.deleted_at IS NULL ORDER BY v.created_at,v.id"""),
                 {"series": series_id}).mappings().all()
         versions = {row["id"]: row["content_version"] for row in rows}
+        saved = _json_object(series["versions"]) if series["versions"] is not None else None
+        linked = _linked_video_sources(series["linked"]) if include_summaries else {}
         summaries = [
             {**_attach_chapter_image_urls(_json_object(row["payload"]), series_id=series_id, video_id=row["id"]),
-             "title": row["title"], "video_id": row["id"]}
+             "title": row["title"], "video_id": row["id"], "duration_ms": row["duration_ms"],
+             "source_url": item.source_url if (item := linked.get(row["external_source_id"])) else "",
+             "item_index": item.item_index if item else 0, "source_id": item.source_id if item else ""}
             for row in rows if include_summaries and row["content_version"] is not None
         ]
         return SeriesDigestSource(
             title=series["title"], content=series["content"], versions=versions, summaries=summaries,
-            stale=series["versions"] is not None and _json_object(series["versions"]) != versions,
+            stale=saved is not None and saved != versions, saved_versions=saved,
+            payload=_json_object(series["payload"]) if series["payload"] is not None else None,
         )
 
-    def save_series_digest(self, series_id: str, *, content: str, versions: dict[str, int | None]) -> None:
+    def save_series_digest(self, series_id: str, *, content: str, versions: dict[str, int | None], payload: dict) -> None:
         with self._sessions.begin() as session:
             require_execution_lease(session, self._workspace_id)
             session.execute(text("""SELECT id FROM series WHERE id=:series AND workspace_id=:workspace
                 AND deleted_at IS NULL FOR UPDATE"""), {"series": series_id, "workspace": self._workspace_id}).scalar_one()
-            session.execute(text("""INSERT INTO series_digests (series_id,content,versions)
-                VALUES (:series,:content,CAST(:versions AS JSON))
-                ON DUPLICATE KEY UPDATE content=VALUES(content),versions=VALUES(versions)"""),
-                {"series": series_id, "content": content, "versions": json.dumps(versions)})
+            session.execute(text("""INSERT INTO series_digests (series_id,content,versions,payload)
+                VALUES (:series,:content,CAST(:versions AS JSON),CAST(:payload AS JSON))
+                ON DUPLICATE KEY UPDATE content=VALUES(content),versions=VALUES(versions),payload=VALUES(payload)"""),
+                {"series": series_id, "content": content, "versions": json.dumps(versions), "payload": json.dumps(payload)})
 
     def save_series_mindmap(self, series_id: str, *, mindmap: dict[str, Any]) -> None:
         with self._sessions.begin() as session:

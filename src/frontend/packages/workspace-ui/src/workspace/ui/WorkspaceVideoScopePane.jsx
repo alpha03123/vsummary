@@ -13,6 +13,7 @@ export function WorkspaceVideoScopePane({
   embeddedInStudioPanel = false,
   onOpenSeriesStudyPlan = null,
   onOpenVideoTool = null,
+  onDigestAvailability,
 }) {
   const { shell, generation, actions, chat } = page;
 
@@ -104,6 +105,7 @@ export function WorkspaceVideoScopePane({
       onClearKnowledgeCardsFeedback={actions.clearKnowledgeCardsFeedback}
       onOpenSeriesStudyPlan={onOpenSeriesStudyPlan}
       onOpenVideoTool={onOpenVideoTool}
+      onDigestAvailability={onDigestAvailability}
       onGenerateSeriesStudyPlan={actions.generateSeriesStudyPlan}
       onGenerateVideoCourseware={actions.generateVideoCourseware}
       onGenerateAiSummary={actions.generateAiSummary}

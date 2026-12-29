@@ -507,3 +507,5 @@ class SeriesDigestSource:
     versions: dict[str, int | None]
     summaries: list[dict[str, object]]
     stale: bool
+    payload: dict[str, object] | None = None
+    saved_versions: dict[str, int | None] | None = None

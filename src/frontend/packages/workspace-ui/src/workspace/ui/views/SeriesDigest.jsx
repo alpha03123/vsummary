@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { Download, LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
+import { LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
 import { useWorkspaceRuntime } from "../../../runtime/WorkspaceProvider";
 import { formatTotalMinutes } from "./WorkspaceStudyPlanView";
-import { WorkspaceMarkdownMessage } from "../shared/WorkspaceMarkdownMessage";
+import { DigestReading } from "./DigestReading";
 
-export function SeriesDigest({ series, onPreviews, onOpenVideo }) {
+export function SeriesDigest({ series, onOpenVideo, onPlay, onAvailability }) {
   const { api, host } = useWorkspaceRuntime();
   const [digest, setDigest] = useState(null);
   const [revision, setRevision] = useState(0);
@@ -20,14 +20,14 @@ export function SeriesDigest({ series, onPreviews, onOpenVideo }) {
     api.loadSeriesDigest(series.id, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
       setDigest(data);
-      onPreviews(data.previews);
+      onAvailability?.(data.content ? series.id : null);
       setError(data.error || "");
       setJobId(data.job_id);
     }).catch((reason) => {
       if (!controller.signal.aborted) setError(reason.message);
     });
     return () => controller.abort();
-  }, [api, series.id, inputs, revision]);
+  }, [api, series.id, inputs, revision, onAvailability]);
 
   useEffect(() => {
     if (!jobId) return;
@@ -64,10 +64,10 @@ export function SeriesDigest({ series, onPreviews, onOpenVideo }) {
   }
 
   const content = digest?.content;
-  const videoLinks = new Map(series.videos.filter(v => v.processed).map(v => [v.id, () => onOpenVideo?.(v.id)]));
   const duration = series.videos.reduce((sum,v) => sum + (v.durationSeconds ?? 0), 0);
   const busy = jobId || pending;
-  const base = `/api/series/${encodeURIComponent(series.id)}/digest/export`;
+  const changes = digest?.changes;
+  const changed = changes && [changes.added && `新增 ${changes.added} 集`, changes.updated && `${changes.updated} 集概括有更新`, changes.removed && `移除 ${changes.removed} 集`].filter(Boolean).join("，");
   return (
     <article className="w-full max-w-3xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -76,12 +76,6 @@ export function SeriesDigest({ series, onPreviews, onOpenVideo }) {
           <p className="mt-1 text-xs text-subtle">共 {series.videos.length} 集{count < series.videos.length && ` · ${count} 集已有概括`}{duration > 0 && ` · 总时长 ${formatTotalMinutes(Math.ceil(duration / 60))}`}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-subtle">
-          {content && ["md", "html"].map((format) => (
-            <a key={format} href={api.resourceUrl(`${base}?format=${format}`)} download
-              className="inline-flex items-center gap-1 hover:text-accent">
-              <Download size={13} />{format === "md" ? "Markdown" : "HTML"}
-            </a>
-          ))}
           {digest && (jobId || count > 0) && (!jobId || host.features.generationCancellation !== false) && (
             <button type="button" onClick={submit} disabled={pending || progress?.status === "cancelling"}
               className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold disabled:opacity-50 ${
@@ -104,18 +98,16 @@ export function SeriesDigest({ series, onPreviews, onOpenVideo }) {
           </div>
         ) : !digest ? (error ? null : "正在读取全局概括…")
           : !count ? "至少有一集生成 AI 概括后，才能提炼整个系列的重点。"
-          : digest.stale ? "系列内容有更新，重新生成后全局概括才会同步。"
+          : digest.stale ? `${changed || "系列内容有更新"}，重新生成后主线会一起更新。`
           : !content ? count < series.videos.length
             ? `将根据已有概括的 ${count} 集提炼重点，其余 ${series.videos.length - count} 集暂不纳入。`
-            : `将根据全部 ${count} 集的 AI 概括，提炼整个系列的重点。` : null}
+            : "生成后会补充整个系列的主线和跨集要点。" : null}
         {error && <div className="mt-2 text-warning" role="alert">
           {error}{content && " 上次生成的概括已保留。"}
           {!digest && <button type="button" className="ml-2 underline" onClick={() => setRevision((n) => n + 1)}>重新读取</button>}
         </div>}
       </div>
-      {content && <div className="markdown-body mt-3 text-base text-body [&>div]:gap-0 [&_p]:leading-8 [&_ol]:list-decimal [&_ul]:list-disc">
-        <WorkspaceMarkdownMessage content={content} videoLinks={videoLinks} />
-      </div>}
+      {digest && <DigestReading series={series} digest={digest} onOpen={onOpenVideo} onPlay={onPlay} />}
     </article>
   );
 }

@@ -197,7 +197,7 @@ def test_digest_job_publishes_only_on_success_and_tracks_inputs(generation_clien
     assert client.get(path).json()["job_id"] == job_id
     repo = SqlJobRepository(mysql_sessions)
     operation = "generate_series_digest"
-    gateway = SimpleNamespace(output_language="en", acomplete_text=AsyncMock(return_value="**Digest** <script>"))
+    gateway = SimpleNamespace(output_language="en", acomplete_text=AsyncMock(return_value='{"kind":"topic","intro":"**Digest** <script>"}'))
     context = SimpleNamespace(window_tokens=4096, reserved_output_tokens=512, direct_summary_threshold_ratio=0.8)
 
     async def execute(claim, reporter):
@@ -214,7 +214,9 @@ def test_digest_job_publishes_only_on_success_and_tracks_inputs(generation_clien
     assert "why?" in messages[1]["content"] and "excluded" not in messages[1]["content"]
     assert "unfinished" not in messages[1]["content"]
     assert client.get(path).json()["stale"] is False
-    assert client.get(path + "/export").text == "**Digest** <script>"
+    assert client.get(path).json()["payload"]["intro"] == "**Digest** <script>"
+    assert client.get(path).json()["episodes"][0]["text"] == "why?"
+    assert "**Digest** <script>" in client.get(path + "/export").text
     html = client.get(path + "/export?format=html").text
     assert "<strong>Digest</strong>" in html and "<script>" not in html
     with mysql_sessions.begin() as session:
@@ -249,13 +251,13 @@ def test_digest_uses_library_titles_instead_of_upload_positions(stored_video, my
             session.add(Summary(video_id=video_id, content_version=1, title="模型生成的标题", markdown="",
                                 content_format_version=1, payload={"title": "旧标题", "core_problem": "示例问题"}))
 
-    gateway = SimpleNamespace(output_language="auto", acomplete_text=AsyncMock(return_value="摘要"))
+    gateway = SimpleNamespace(output_language="auto", acomplete_text=AsyncMock(return_value='{"kind":"topic","intro":"摘要"}'))
     context = SimpleNamespace(window_tokens=4096, reserved_output_tokens=512, direct_summary_threshold_ratio=0.8)
     asyncio.run(generate_series_digest(workspace, series_id, gateway, context, Mock()))
 
     gateway.acomplete_text.assert_awaited_once()
     records = [json.loads(line) for line in gateway.acomplete_text.await_args.args[0][1]["content"].splitlines()]
-    assert {record["title"] for record in records} == set(titles)
+    assert [record["title"] for record in records] == [titles[2], titles[1], titles[0]]
     assert all("episode" not in record for record in records)
 
 
@@ -268,11 +270,11 @@ def test_digest_reduces_batches_and_stops_before_publishing_on_cancel():
     titles = ["第38集 应用", "第9集 概念", "第100集 问题", "第22集 方法", "附录"]
     workspace.series_digest_source.return_value = SimpleNamespace(
         title="Series", versions={},
-        summaries=[{"title": title, "core_problem": "题" * 300} for title in titles],
+        summaries=[{"video_id": title, "title": title, "core_problem": "题" * 300} for title in titles],
     )
     workspace.series_digest_source.return_value.summaries[0]["core_problem"] = "题" * 1200
-    gateway = SimpleNamespace(output_language="auto", acomplete_text=AsyncMock(return_value="short"))
-    context = SimpleNamespace(window_tokens=1000, reserved_output_tokens=100, direct_summary_threshold_ratio=0.8)
+    gateway = SimpleNamespace(output_language="auto", acomplete_text=AsyncMock(return_value='{"kind":"topic","intro":"short"}'))
+    context = SimpleNamespace(window_tokens=1600, reserved_output_tokens=100, direct_summary_threshold_ratio=0.8)
     reporter = Mock()
     asyncio.run(generate_series_digest(workspace, "s", gateway, context, reporter))
     assert gateway.acomplete_text.await_count > 2
