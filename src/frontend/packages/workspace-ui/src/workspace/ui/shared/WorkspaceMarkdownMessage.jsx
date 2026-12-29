@@ -250,7 +250,11 @@ function CitationLink({ href, children, preview, citationReference, onOpenCitati
 }
 
 function MarkdownLink({ node: _node, href, children, ...props }) {
-  const { citationMap, onOpenCitationReference, onSeek } = useContext(MarkdownRenderContext);
+  const { citationMap, onOpenCitationReference, onSeek, videoLinks } = useContext(MarkdownRenderContext);
+  if (videoLinks && href?.startsWith("#video-")) {
+    const open = videoLinks.get(href.slice("#video-".length));
+    return open ? <button type="button" className="mx-1 rounded-md bg-accent/10 px-1.5 font-medium text-accent hover:bg-accent/20" onClick={open}>{children}</button> : <span>{children}</span>;
+  }
   const timestamp = /^#note-time-(\d+(?:\.\d+)?)$/.exec(href);
   if (timestamp) {
     if (!onSeek) return <span>{children}</span>;
@@ -402,7 +406,7 @@ function replaceNoteMarkers(content, noteImageContext) {
   });
 }
 
-function MarkdownSegment({ content, citations, headingIds, onOpenCitationReference, noteImageContext, onSeek, onOpenTranscriptAtTime }) {
+function MarkdownSegment({ videoLinks, content, citations, headingIds, onOpenCitationReference, noteImageContext, onSeek, onOpenTranscriptAtTime }) {
   const {api}=useWorkspaceRuntime();
   const normalizedCitations = useMemo(() => normalizeCitations(citations), [citations]);
   const renderedContent = useMemo(
@@ -411,8 +415,8 @@ function MarkdownSegment({ content, citations, headingIds, onOpenCitationReferen
   );
   const citationMap = useMemo(() => new Map(normalizedCitations.map((citation) => [citation.id, citation])), [normalizedCitations]);
   const renderContext = useMemo(
-    () => ({ citationMap, headingIds, onOpenCitationReference, onSeek, onOpenTranscriptAtTime }),
-    [citationMap, headingIds, onOpenCitationReference, onSeek, onOpenTranscriptAtTime],
+    () => ({ videoLinks, citationMap, headingIds, onOpenCitationReference, onSeek, onOpenTranscriptAtTime }),
+    [videoLinks, citationMap, headingIds, onOpenCitationReference, onSeek, onOpenTranscriptAtTime],
   );
   return (
     <MarkdownRenderContext.Provider value={renderContext}>
@@ -427,7 +431,7 @@ function MarkdownSegment({ content, citations, headingIds, onOpenCitationReferen
   );
 }
 
-export function WorkspaceMarkdownMessage({ content, isStreaming = false, citations = null, headingIds = null, onOpenCitationReference, noteImageContext = null, onSeek = null, onOpenTranscriptAtTime = null }) {
+export function WorkspaceMarkdownMessage({ videoLinks, content, isStreaming = false, citations = null, headingIds = null, onOpenCitationReference, noteImageContext = null, onSeek = null, onOpenTranscriptAtTime = null }) {
   const parts = splitThinkBlocks(content);
   return (
     <div className="flex flex-col gap-4">
@@ -437,6 +441,7 @@ export function WorkspaceMarkdownMessage({ content, isStreaming = false, citatio
         ) : (
           <MarkdownSegment
             key={`${part.type}-${index}`}
+            videoLinks={videoLinks}
             content={part.content}
             citations={citations}
             headingIds={headingIds}

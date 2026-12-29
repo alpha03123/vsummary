@@ -706,7 +706,8 @@ class SqlVideoWorkspace:
                 {"series": series_id}).mappings().all()
         versions = {row["id"]: row["content_version"] for row in rows}
         summaries = [
-            {**_json_object(row["payload"]), "title": row["title"]}
+            {**_attach_chapter_image_urls(_json_object(row["payload"]), series_id=series_id, video_id=row["id"]),
+             "title": row["title"], "video_id": row["id"]}
             for row in rows if include_summaries and row["content_version"] is not None
         ]
         return SeriesDigestSource(

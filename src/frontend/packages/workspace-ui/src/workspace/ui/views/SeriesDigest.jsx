@@ -3,7 +3,7 @@ import { Download, LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
 import { useWorkspaceRuntime } from "../../../runtime/WorkspaceProvider";
 import { WorkspaceMarkdownMessage } from "../shared/WorkspaceMarkdownMessage";
 
-export function SeriesDigest({ series }) {
+export function SeriesDigest({ series, onPreviews, onOpenVideo }) {
   const { api, host } = useWorkspaceRuntime();
   const [digest, setDigest] = useState(null);
   const [revision, setRevision] = useState(0);
@@ -19,6 +19,7 @@ export function SeriesDigest({ series }) {
     api.loadSeriesDigest(series.id, controller.signal).then((data) => {
       if (controller.signal.aborted) return;
       setDigest(data);
+      onPreviews(data.previews);
       setError(data.error || "");
       setJobId(data.job_id);
     }).catch((reason) => {
@@ -62,12 +63,17 @@ export function SeriesDigest({ series }) {
   }
 
   const content = digest?.content;
+  const videoLinks = new Map(series.videos.filter(v => v.processed).map(v => [v.id, () => onOpenVideo?.(v.id)]));
+  const duration = series.videos.reduce((sum,v) => sum + (v.durationSeconds ?? 0), 0);
   const busy = jobId || pending;
   const base = `/api/series/${encodeURIComponent(series.id)}/digest/export`;
   return (
     <article className="w-full max-w-3xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-bold tracking-tight text-strong">{series.title}</h2>
+        <div>
+          <h2 className="text-xl font-bold tracking-tight text-strong">{series.title}</h2>
+          <p className="mt-1 text-xs text-subtle">共 {series.videos.length} 集 · 已整理 {count} 集{duration > 0 && " · " + Math.ceil(duration / 60) + " 分钟"}</p>
+        </div>
         <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-subtle">
           {content && ["md", "html"].map((format) => (
             <a key={format} href={api.resourceUrl(`${base}?format=${format}`)} download
@@ -105,7 +111,7 @@ export function SeriesDigest({ series }) {
         </div>}
       </div>
       {content && <div className="markdown-body mt-3 text-base text-body [&>div]:gap-0 [&_p]:leading-8">
-        <WorkspaceMarkdownMessage content={content} />
+        <WorkspaceMarkdownMessage content={content} videoLinks={videoLinks} />
       </div>}
     </article>
   );

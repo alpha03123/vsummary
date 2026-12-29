@@ -10,7 +10,7 @@ import { WorkspaceVideoScopePicker } from "../shared/WorkspaceVideoScopePicker";
 
 const SeriesOverviewContent = memo(WorkspaceOverviewContent);
 
-function Episode({ seriesId, video, ui, expanded, onToggle, onOpen, citationFocus }) {
+function Episode({ preview, seriesId, video, ui, expanded, onToggle, onOpen, citationFocus }) {
   const { api } = useWorkspaceRuntime();
   const [result, setResult] = useState(null);
   const { id, processed } = video;
@@ -45,9 +45,9 @@ function Episode({ seriesId, video, ui, expanded, onToggle, onOpen, citationFocu
             {processed && <ChevronDown size={16} className={`shrink-0 text-faint transition-transform ${expanded ? "" : "-rotate-90"}`} />}
             <span className="min-w-0">
               <span className="block truncate font-semibold">{video.title}</span>
-              {!expanded && (video.coreProblem || !processed) && (
-                <span className="mt-1 block truncate text-sm text-subtle">
-                  {processed ? video.coreProblem : "尚未生成 AI 概括"}
+              {!expanded && (preview?.text || video.coreProblem || !processed) && (
+                <span className="mt-1 line-clamp-3 text-sm leading-relaxed text-subtle">
+                  {processed ? (preview?.text || video.coreProblem) : "尚未生成 AI 概括"}
                 </span>
               )}
             </span>
@@ -58,6 +58,13 @@ function Episode({ seriesId, video, ui, expanded, onToggle, onOpen, citationFocu
           {processed ? "进入视频概括" : "去生成概括"}<ExternalLink size={14} />
         </button>
       </div>
+      {!expanded && preview?.images?.length > 0 && (
+        <div className="mb-5 ml-6 flex gap-2">
+          {preview.images.map((src, i) => <button type="button" key={src + i} onClick={onOpen} className="w-2/5 max-w-52">
+            <img loading="lazy" className="aspect-video w-full rounded-xl border border-line-soft object-cover" src={api.resourceUrl(src)} alt={video.title + " 画面 " + (i+1)} />
+          </button>)}
+        </div>
+      )}
       {expanded && <div className="pt-6">
         {current?.error ? (
           <WorkspaceStateBlock title={video.title} description={current.error}
@@ -73,6 +80,7 @@ function Episode({ seriesId, video, ui, expanded, onToggle, onOpen, citationFocu
 
 export function WorkspaceSeriesOverviewView({ activeSeries, ui, citationFocus, onOpenVideoOverview }) {
   const { host } = useWorkspaceRuntime();
+  const [previews, setPreviews] = useState(null);
   const [scope, setScope] = useState("all");
   const [expanded, setExpanded] = useState(new Set());
   const videos = useMemo(() => sortVideos(activeSeries.videos, "episode"), [activeSeries.videos]);
@@ -102,13 +110,13 @@ export function WorkspaceSeriesOverviewView({ activeSeries, ui, citationFocus, o
 
   return (
     <div style={{ "--content-sticky-gap": "1rem" }} className="ml-auto w-full max-w-[calc(48rem+11rem+10rem)] pb-24">
-      {host.features?.seriesDigest && <SeriesDigest key={activeSeries.id} series={activeSeries} />}
+      {host.features?.seriesDigest && <SeriesDigest key={activeSeries.id} series={activeSeries} onPreviews={setPreviews} onOpenVideo={onOpenVideoOverview} />}
       <div className="relative z-40 mt-8 flex max-w-3xl flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <h2 className="text-base font-bold text-strong">各集概括</h2>
         <WorkspaceVideoScopePicker videos={videos} value={selected?.id ?? "all"} onChange={selectVideo} />
       </div>
       {(selected ? [selected] : videos).map((video) => (
-        <Episode key={video.id} seriesId={activeSeries.id} video={video} ui={ui}
+        <Episode preview={video.processed ? previews?.[video.id] : null} key={video.id} seriesId={activeSeries.id} video={video} ui={ui}
           expanded={video.processed && expanded.has(video.id)} onToggle={() => toggle(video.id)}
           onOpen={() => onOpenVideoOverview?.(video.id)}
           citationFocus={citationFocus?.videoId === video.id ? citationFocus : null} />

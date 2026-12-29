@@ -1453,8 +1453,8 @@ def export_video_courseware_pdf(series_id: str, video_id: str, container: Worksp
     )
 
 
-def _digest_source(container, series_id):
-    source = container.linked_series_workspace.series_digest_source(series_id)
+def _digest_source(container, series_id, *, include_summaries=False):
+    source = container.linked_series_workspace.series_digest_source(series_id, include_summaries=include_summaries)
     if source is None:
         raise HTTPException(status_code=404, detail="系列不存在")
     return source
@@ -1465,9 +1465,16 @@ def get_series_digest(series_id: str, container: WorkspaceServicesDep, job_repos
     job = job_repository.latest_for_resource(
         workspace_id=container.workspace_id, resource_id=series_id, operations=("generate_series_digest",),
     )
-    source = _digest_source(container, series_id)
+    source = _digest_source(container, series_id, include_summaries=True)
+    previews = {}
+    for summary in source.summaries:
+        images = [c["image_url"] for c in summary.get("chapters", []) if c.get("image_url")]
+        previews[summary["video_id"]] = {
+            "text": summary.get("one_sentence_summary") or summary.get("core_problem"),
+            "images": images[:2],
+        }
     active = job and job.status not in {"succeeded", "failed", "cancelled"}
-    return {"content": source.content, "stale": source.stale, "job_id": job.id if active else None,
+    return {"content": source.content, "previews": previews, "stale": source.stale, "job_id": job.id if active else None,
             "error": job.failure_detail if job and job.status == "failed" else None}
 
 
