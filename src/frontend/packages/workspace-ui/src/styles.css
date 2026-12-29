@@ -728,6 +728,8 @@
 }
 
 media-controller.workspace-video-frame {
+  /* Captions stay above the control bar while it is on screen (WorkspaceSubtitleDisplay). */
+  --watch-controls: 58px;
   --media-control-background: transparent;
   --media-control-hover-background: rgb(255 255 255 / 15%);
   --media-control-padding: 8px;
@@ -735,6 +737,7 @@ media-controller.workspace-video-frame {
   --media-time-range-min-width: 32px;
   container-type: inline-size;
 }
+media-controller.workspace-video-frame[userinactive]:not([mediapaused]) { --watch-controls: 0px; }
 media-controller.workspace-video-frame:fullscreen { width: 100%; height: 100%; border: none; border-radius: 0; }
 .workspace-video-frame media-control-bar { background: linear-gradient(transparent, rgb(0 0 0 / 78%)); padding: 14px 4px 3px; }
 .workspace-video-frame .watch-volume { max-width: 68px; }
@@ -775,6 +778,34 @@ media-controller.workspace-video-frame:fullscreen { width: 100%; height: 100%; b
   color: rgb(var(--workspace-accent-color));
 }
 
+/* Native <progress>: Tailwind's reset drops the browser styling, which leaves a square green bar. */
+.workspace-progress {
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(var(--softer));
+}
+.workspace-progress::-webkit-progress-bar { background: transparent; }
+.workspace-progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: rgb(var(--workspace-accent-color));
+  transition: width 200ms ease-out;
+}
+.workspace-progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: rgb(var(--workspace-accent-color));
+}
+@keyframes workspace-progress-slide {
+  from { background-position: 150% 0; }
+  to { background-position: -50% 0; }
+}
+.workspace-progress:indeterminate {
+  background: linear-gradient(rgb(var(--workspace-accent-color)), rgb(var(--workspace-accent-color))) no-repeat 150% 0 / 33% 100% rgb(var(--softer));
+  animation: workspace-progress-slide 1.4s ease-in-out infinite;
+}
+.workspace-progress:indeterminate::-moz-progress-bar { background: transparent; }
+
 /* Progress of work whose percentage we do not know: a short bar sweeping across its track. */
 @keyframes workspace-progress-sweep {
   from { transform: translateX(-100%); }
@@ -785,4 +816,5 @@ media-controller.workspace-video-frame:fullscreen { width: 100%; height: 100%; b
 }
 @media (prefers-reduced-motion: reduce) {
   .workspace-progress-indeterminate { animation: none; width: 100%; opacity: 0.5; }
+  .workspace-progress:indeterminate { animation: none; background-position: 0 0; }
 }

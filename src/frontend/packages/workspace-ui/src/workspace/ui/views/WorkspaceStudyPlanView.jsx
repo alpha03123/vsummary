@@ -282,13 +282,13 @@ export function WorkspaceStudyPlanView({ scope, seriesId, videoId, available, se
         </button>
       </section>
 
-      {course.total > 0 && <section className="rounded-3xl border border-line-soft bg-surface p-5">
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="text-sm font-semibold text-body">课程观看进度</span>
-          <span className="text-xs text-subtle">已学完 {sessions.filter(s => s.completedOn).length} / {sessions.length} 天</span>
+      {course.total > 0 && <section className="rounded-3xl border border-line bg-muted px-5 py-4">
+        <h3 className="text-xs font-semibold text-subtle">课程进度</h3>
+        <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm tabular-nums text-subtle">
+          <strong className="text-3xl font-bold text-strong">{course.percent}%</strong>
+          <span>{watchTime(course)}<span className="mx-2 text-faint">·</span>学完 {sessions.filter(s => s.completedOn).length} / {sessions.length} 天</span>
         </div>
-        <p className="my-2 text-sm text-subtle"><strong className="mr-3 text-3xl tabular-nums text-strong">{course.percent}%</strong>{watchTime(course)}</p>
-        <progress className="block h-2 w-full accent-accent" max="100" value={course.percent} aria-label="课程观看进度" />
+        <progress className="workspace-progress mt-3 block h-1.5 w-full" max="100" value={course.percent} aria-label="课程观看进度" />
       </section>}
       {missingCount > 0 ? (
         <p className="rounded-2xl border border-warning-border bg-warning-subtle px-4 py-3 text-sm text-warning">
@@ -347,7 +347,7 @@ function SessionList({ seriesId, sessions, scope, toggledSessions = null, onTogg
             key={session.index}
             className={`rounded-4xl border ${expanded ? "workspace-elevated-panel p-5 @[480px]:p-6" : "border-line-soft bg-surface px-5 py-4"} ${session.isToday && expanded ? "border-accent/50" : ""} ${session.completedOn ? "opacity-70" : ""}`}
           >
-            <header className="flex items-center justify-between gap-4">
+            <header className="flex items-start justify-between gap-4">
               <button
                 type="button"
                 onClick={() => onToggleExpanded?.(session.index)}
@@ -361,14 +361,16 @@ function SessionList({ seriesId, sessions, scope, toggledSessions = null, onTogg
                     {session.dateLabel} · 第 {session.index} 天
                   </span>
                   <span className="mt-1 block text-base font-bold text-strong">{session.title}</span>
-                  {session.watch.total > 0 && <span className="mt-1 block text-xs tabular-nums text-subtle">{watchTime(session.watch)} · {session.watch.percent}%</span>}
+                  <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-subtle">
+                    <span className="inline-flex items-center gap-1"><Clock size={13} strokeWidth={2.2} />约 {session.study_minutes} 分钟</span>
+                    {session.watch.percent > 0 && <span>{watchTime(session.watch)}</span>}
+                  </span>
+                  {session.watch.percent > 0 && !session.completedOn && (
+                    <progress className="workspace-progress mt-2 block h-1 w-40 max-w-full" max="100" value={session.watch.percent} aria-label={`第 ${session.index} 天观看进度`} />
+                  )}
                 </span>
               </button>
-              <div className="flex shrink-0 items-center gap-3">
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-subtle">
-                  <Clock size={13} strokeWidth={2.2} />
-                  约 {session.study_minutes} 分钟
-                </span>
+              <div className="shrink-0">
                 <button
                   type="button"
                   disabled={savingIndex !== null}
@@ -377,7 +379,7 @@ function SessionList({ seriesId, sessions, scope, toggledSessions = null, onTogg
                   className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${session.completedOn ? "border-success-border bg-success-subtle text-success" : "border-line bg-surface text-body hover:border-accent/30 hover:text-accent"}`}
                 >
                   <Check size={14} strokeWidth={2.4} />
-                  {session.completedOn ? "已学完" : "学完了"}
+                  {session.completedOn ? "已学完" : "标记学完"}
                 </button>
               </div>
             </header>
@@ -433,7 +435,7 @@ function SessionBody({ seriesId, session, scope, indent = true, onOpenSegment })
                   >
                     <PlayCircle size={16} strokeWidth={2.2} className="shrink-0 text-faint group-hover:text-accent" />
                     <span className="min-w-0 flex-1 truncate font-semibold text-strong">{group.videoTitle}</span>
-                    <span className="text-xs tabular-nums text-accent">{seen.percent}%</span>
+                    {seen.percent > 0 && <span className={`shrink-0 text-xs tabular-nums ${seen.complete ? "text-success" : "text-accent"}`}>{seen.complete ? "已看完" : `已看 ${seen.percent}%`}</span>}
                     <span className="shrink-0 font-mono text-xs text-subtle">
                       {formatPlanTime(first.start_seconds)}–{formatPlanTime(last.end_seconds)}
                     </span>

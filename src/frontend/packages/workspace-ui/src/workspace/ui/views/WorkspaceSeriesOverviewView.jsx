@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from "react";
-import { ChevronDown, ExternalLink } from "lucide-react";
+import { ArrowRight, ChevronDown } from "lucide-react";
 
 import { useWorkspaceRuntime } from "../../../runtime/WorkspaceProvider";
 import { sortVideos } from "../sortVideos";
@@ -38,13 +38,13 @@ function Episode({ preview, seriesId, video, ui, expanded, onToggle, onOpen, cit
   return (
     <section id={`series-overview-${id}`} style={{ "--content-sticky-top": "3.5rem" }}
       className={expanded ? "border-b border-line pb-8" : "max-w-3xl border-b border-line/70"}>
-      <div className={`flex items-center justify-between gap-2 ${expanded ? "sticky top-0 z-30 h-14 border-b border-line bg-surface" : ""}`}>
+      <div className={`flex justify-between gap-2 ${expanded ? "sticky top-0 z-30 h-14 items-center border-b border-line bg-surface" : "items-start"}`}>
         <h3 className="min-w-0 flex-1">
           <button type="button" disabled={!processed} aria-expanded={expanded} onClick={onToggle}
-            className="flex w-full items-center gap-2 py-4 text-left text-strong enabled:hover:text-accent">
-            {processed && <ChevronDown size={16} className={`shrink-0 text-faint transition-transform ${expanded ? "" : "-rotate-90"}`} />}
-            <span className="min-w-0">
-              <span className="block truncate font-semibold">{video.title}</span>
+            className="flex w-full items-start gap-2 py-4 text-left text-strong enabled:hover:text-accent">
+            {processed && <ChevronDown size={16} className={`mt-1 shrink-0 text-faint transition-transform ${expanded ? "" : "-rotate-90"}`} />}
+            <span className="min-w-0 flex-1">
+              <span className={`font-semibold ${expanded ? "block truncate" : "line-clamp-2"}`}>{video.title}</span>
               {!expanded && (preview?.text || video.coreProblem || !processed) && (
                 <span className="mt-1 line-clamp-3 text-sm leading-relaxed text-subtle">
                   {processed ? (preview?.text || video.coreProblem) : "尚未生成 AI 概括"}
@@ -53,15 +53,16 @@ function Episode({ preview, seriesId, video, ui, expanded, onToggle, onOpen, cit
             </span>
           </button>
         </h3>
-        <button type="button" onClick={onOpen}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-2 py-1.5 text-xs font-medium text-subtle hover:bg-soft hover:text-accent">
-          {processed ? "进入视频概括" : "去生成概括"}<ExternalLink size={14} />
+        <button type="button" onClick={onOpen} aria-label={processed ? "进入视频概括" : "去生成概括"}
+          className={`${expanded ? "" : "mt-3.5"} inline-flex shrink-0 items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-medium text-subtle hover:bg-soft hover:text-accent`}>
+          <span className={processed ? "hidden @[480px]:inline" : ""}>{processed ? "进入视频概括" : "去生成概括"}</span><ArrowRight size={14} />
         </button>
       </div>
       {!expanded && preview?.images?.length > 0 && (
-        <div className="mb-5 ml-6 flex gap-2">
-          {preview.images.map((src, i) => <button type="button" key={src + i} onClick={onOpen} className="w-2/5 max-w-52">
-            <img loading="lazy" className="aspect-video w-full rounded-xl border border-line-soft object-cover" src={api.resourceUrl(src)} alt={video.title + " 画面 " + (i+1)} />
+        <div className="mb-5 ml-6 grid max-w-md grid-cols-2 gap-3">
+          {preview.images.map((src, i) => <button type="button" key={src + i} onClick={onOpen} aria-label={`打开 ${video.title}，关键画面 ${i + 1}`}
+            className="overflow-hidden rounded-xl border border-line bg-soft transition-colors hover:border-accent/50">
+            <img loading="lazy" className="aspect-video w-full object-cover" src={api.resourceUrl(src)} alt="" />
           </button>)}
         </div>
       )}

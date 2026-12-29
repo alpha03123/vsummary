@@ -253,7 +253,7 @@ function MarkdownLink({ node: _node, href, children, ...props }) {
   const { citationMap, onOpenCitationReference, onSeek, videoLinks } = useContext(MarkdownRenderContext);
   if (videoLinks && href?.startsWith("#video-")) {
     const open = videoLinks.get(href.slice("#video-".length));
-    return open ? <button type="button" className="mx-1 rounded-md bg-accent/10 px-1.5 font-medium text-accent hover:bg-accent/20" onClick={open}>{children}</button> : <span>{children}</span>;
+    return open ? <button type="button" title="打开这一集" className="mx-0.5 max-w-full rounded-md bg-accent/10 px-1.5 text-left text-[0.9em] font-medium leading-6 text-accent transition-colors hover:bg-accent/20" onClick={open}>{children}</button> : <span>{children}</span>;
   }
   const timestamp = /^#note-time-(\d+(?:\.\d+)?)$/.exec(href);
   if (timestamp) {

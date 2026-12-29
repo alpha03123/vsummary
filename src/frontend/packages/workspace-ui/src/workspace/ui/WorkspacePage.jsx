@@ -5,6 +5,8 @@ import { WorkspaceLibraryPanel } from "./WorkspaceLibraryPanel";
 import { WorkspaceVideoScopePane } from "./WorkspaceVideoScopePane";
 import { WorkspaceToolbar } from "./WorkspaceToolbar";
 import { WorkspaceScopeBar } from "./WorkspaceScopeBar";
+import { WorkspaceTaskCard } from "./WorkspaceTaskCard";
+import { generationStageLabel } from "../model/generationSteps";
 import { WorkspaceFinishedToast } from "./WorkspaceFinishedToast";
 import { isGenerationSnapshotActive } from "../model/workspaceState";
 import { loadVideoSort } from "./seriesFolderGroups";
@@ -48,6 +50,19 @@ const WorkspaceGenerationOverlay = lazy(() =>
   })),
 );
 
+/** What the task card says about a task that is not the one on screen. */
+function describeTask({ snapshot, seriesId, videoId }, library) {
+  const series = library?.series?.find((item) => item.id === seriesId);
+  const name = videoId ? series?.videos?.find((video) => video.id === videoId)?.title : series?.title;
+  const withName = (text) => name ? `${name} · ${text}` : text;
+  if (isGenerationSnapshotActive(snapshot)) {
+    return { state: "running", title: generationStageLabel(snapshot.stage), detail: name, hint: snapshot.detail, progress: snapshot.progress > 0 ? snapshot.progress : null };
+  }
+  if (snapshot.status === "failed") return { state: "failed", title: "生成失败", detail: withName("查看原因并重试"), hint: snapshot.error };
+  if (snapshot.status === "cancelled") return { state: "cancelled", title: "已取消生成", detail: withName("返回查看") };
+  return { state: "completed", title: "生成完成", detail: withName("查看结果") };
+}
+
 export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbarTrailing = null, toolbarButtons, brand, sidebarHeader = null, sidebarFooter = null, onboardingExtra: hostOnboardingExtra = null }) {
   const {Settings: SettingsPanel, Usage: UsagePanel, Import: ImportPanel} = panels;
   const {api,host}=useWorkspaceRuntime();
@@ -60,6 +75,7 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
   const visibleError = shell.state.error || generation.videoDownloadError;
   const tasks = Object.values(shell.state.generationTasksByKey ?? {});
   const [tracked, setTracked] = useState(null);
+  const [taskDock, setTaskDock] = useState(null);
   const lastTask = tracked && shell.state.generationTasksByKey[tracked];
   const running = tasks.find(task => isGenerationSnapshotActive(task.snapshot));
   const backgroundTask = !generation.showOverlay && (running || lastTask);
@@ -698,6 +714,7 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
             />
           )}
         </div>
+        {!isNarrow && isSidebarOpen && <div ref={setTaskDock} className="shrink-0 px-4 py-3 empty:hidden" />}
         {sidebarFooter && <div className="shrink-0 border-t border-line/70 px-4 py-3">{sidebarFooter}</div>}
       </aside>
       {!isNarrow && isSidebarOpen ? (
@@ -837,25 +854,16 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
             />
           ) : null}
 
+          {backgroundTask && (
+            <WorkspaceTaskCard dock={taskDock} {...describeTask(backgroundTask, library)}
+              onOpen={() => returnToTask(backgroundTask)} onDismiss={running ? null : () => setTracked(null)} />
+          )}
           {/* Loading Overlay when generating AI Summary */}
           <AnimatePresence>
-            {backgroundTask && (
-              <div className="fixed bottom-32 left-4 z-50 flex max-w-[75vw] items-center gap-2 rounded-2xl border border-line bg-surface px-4 py-3 text-xs text-body shadow-lg">
-                <button className="flex min-w-0 items-center gap-2" type="button" onClick={() => returnToTask(backgroundTask)}>
-                  {running ? <>
-                    <LoaderCircle size={16} className="shrink-0 animate-spin text-accent" />
-                    <span className="truncate">{running.snapshot.detail || "查看后台任务"}</span>
-                    {running.snapshot.progress != null && <span>{Math.round(running.snapshot.progress)}%</span>}
-                  </> : backgroundTask.snapshot.status === "failed" ? (
-                    <span className="truncate text-danger" title={backgroundTask.snapshot.error}>生成失败 · 返回查看并重试</span>
-                  ) : backgroundTask.snapshot.status === "cancelled" ? "已取消 · 返回任务" : "已生成 · 查看结果"}
-                </button>
-                {!running && <button type="button" aria-label="关闭任务提示" onClick={() => setTracked(null)}><X size={14}/></button>}
-              </div>
-            )}
             {activeSeries && generation.showOverlay && generation.snapshot && (
               <Suspense fallback={null}>
                 <WorkspaceGenerationOverlay
+                  dock={taskDock}
                   generationProgress={generation.progress}
                   generationSnapshot={generation.snapshot}
                   mode={shell.processingMode}
@@ -867,6 +875,7 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
             )}
           </AnimatePresence>
         </div>
+        {(isNarrow || !isSidebarOpen) && <div ref={setTaskDock} className="shrink-0 border-t border-line/70 p-3 empty:hidden" />}
 
         {/* Settings Overlay */}
         <AnimatePresence>

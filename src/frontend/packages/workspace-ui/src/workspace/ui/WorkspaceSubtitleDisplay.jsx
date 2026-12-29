@@ -69,7 +69,8 @@ export function WorkspaceSubtitleDisplay({ videoRef, subtitleTrackRef, subtitleS
   }, []);
 
   return (
-    <div ref={containerRef} className="pointer-events-none absolute inset-0 overflow-hidden" aria-live="off">
+    // noautohide: media-chrome fades every other child of the player together with the controls.
+    <div ref={containerRef} noautohide="" className="pointer-events-none absolute inset-0 overflow-hidden [container-type:size]" aria-live="off">
       {enabled && text ? <button
         type="button"
         aria-label="拖动调整字幕位置"
@@ -78,9 +79,11 @@ export function WorkspaceSubtitleDisplay({ videoRef, subtitleTrackRef, subtitleS
           const height = event.currentTarget.parentElement?.getBoundingClientRect().height ?? 0;
           if (height) dragOriginRef.current = { clientY: event.clientY, height, position: style.position };
         }}
-        className="pointer-events-auto absolute left-1/2 max-w-[78%] -translate-x-1/2 -translate-y-1/2 cursor-ns-resize touch-none rounded px-2.5 py-1 text-center font-semibold leading-relaxed shadow-[0_1px_2px_rgba(0,0,0,0.65)]"
+        className="pointer-events-auto absolute left-1/2 max-w-[78%] cursor-ns-resize touch-none rounded px-2.5 py-1 text-center font-semibold leading-relaxed transition-transform duration-200 motion-reduce:transition-none shadow-[0_1px_2px_rgba(0,0,0,0.65)]"
         style={{
           top: `${style.position}%`,
+          // Centred on the chosen position, but never lower than the top edge of the visible controls.
+          transform: `translate(-50%, min(-50%, calc(${100 - style.position}cqh - 100% - var(--watch-controls, 0px))))`,
           color: style.color,
           backgroundColor: style.backgroundColor,
           fontSize: `${containerHeight * ((style.fontScale ?? 4.2) / 100)}px`,

@@ -10,7 +10,7 @@ describe("WorkspaceImportModal", () => {
     const commit=vi.fn().mockResolvedValue({title:'Selected',videos:[{}]});
     render(<WorkspaceImportModal onClose={vi.fn()} onSelectLocalMedia={select} onImportLocalSeries={commit}/>);
     fireEvent.change(screen.getByPlaceholderText('例如：Agent Frameworks'),{target:{value:'Selected'}});
-    fireEvent.click(screen.getByRole('button',{name:/未选择文件/}));
+    fireEvent.click(screen.getByRole('button',{name:'选择文件'}));
     await screen.findByText('已选择 2 个文件');
     fireEvent.click(screen.getByRole('button',{name:'导入',exact:true}));
     await screen.findByRole('dialog',{name:'确认导入'});
@@ -41,7 +41,7 @@ describe("WorkspaceImportModal", () => {
     fireEvent.change(screen.getByPlaceholderText("例如：Agent Frameworks"), {
       target: { value: "课程" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /未选择文件/ }));
+    fireEvent.click(screen.getByRole("button", { name: "选择文件" }));
 
     await screen.findByText("lesson.mp4");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "导入" })));
@@ -66,7 +66,7 @@ describe("WorkspaceImportModal", () => {
     fireEvent.change(screen.getByPlaceholderText("例如：Agent Frameworks"), {
       target: { value: "课程" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /未选择文件/ }));
+    fireEvent.click(screen.getByRole("button", { name: "选择文件" }));
 
     await screen.findByText("lesson.mp4");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "导入" })));

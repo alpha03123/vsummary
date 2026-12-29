@@ -55,8 +55,8 @@ export function PlayerFrame({ children, videoRef, source, storage, continuous })
       <MediaMuteButton />
       <MediaVolumeRange className="watch-volume" />
       <MediaPlaybackRateButton rates="1 1.25 1.5 2 3" />
-      {continuous && <button type="button" title={auto ? "关闭连续播放" : "开启连续播放"} aria-label="连续播放" aria-pressed={auto}
-        className="flex items-center px-2 text-white aria-[pressed=false]:opacity-50"
+      {continuous && <button type="button" title={auto ? "连续播放：已开启" : "连续播放：已关闭"} aria-label="连续播放" aria-pressed={auto}
+        className="flex items-center self-stretch px-2 text-white transition-colors hover:bg-white/15 aria-[pressed=false]:text-white/50"
         onClick={() => { storage.setItem("continuous-play",String(!auto)); setAuto(!auto); }}>
         <ListVideo size={17} />
       </button>}

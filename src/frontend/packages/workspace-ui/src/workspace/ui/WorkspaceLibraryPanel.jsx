@@ -56,18 +56,24 @@ import {
 import { sortVideos } from "./sortVideos";
 import { useWatchRevision, videoWatch } from "./watchProgress";
 
-function WatchBadge({stats}) {
-  if (!stats?.watched) return null;
-  return <>
-    <span className="absolute left-1 top-1 rounded bg-black/75 px-1 text-[10px] font-semibold tabular-nums text-white">
-      {stats.complete ? "已看完" : "已看 " + stats.percent + "%"}
-    </span>
-    <span className="absolute inset-x-0 bottom-0 h-[3px] bg-black/40">
-      <span className={stats.complete ? "block h-full bg-success" : "block h-full bg-accent"} style={{width: stats.percent + "%"}} />
-    </span>
-  </>;
-}
 import { WorkspaceProviderSelect } from "./shared/WorkspaceSettingsControls";
+
+/** Watched part of a video: a line on the cover. The row's status line carries the number. */
+function WatchBar({ stats }) {
+  if (!stats?.watched) return null;
+  return (
+    <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] bg-black/35">
+      <span className={`block h-full ${stats.complete ? "bg-success-muted" : "bg-accent"}`} style={{ width: `${stats.percent}%` }} />
+    </span>
+  );
+}
+
+function WatchLabel({ stats }) {
+  if (!stats?.watched) return null;
+  return stats.complete
+    ? <span className="inline-flex items-center gap-1 text-xs text-success"><Check size={12} strokeWidth={2.6} aria-hidden="true" />已看完</span>
+    : <span className="text-xs tabular-nums text-faint">已看 {stats.percent}%</span>;
+}
 
 const slideTransition = { type: "spring", stiffness: 350, damping: 25, mass: 0.8 };
 const VIDEO_SORT_OPTIONS = [
@@ -1093,6 +1099,7 @@ export function WorkspaceLibraryPanel({
     const isActive = video.id === selectedVideo?.id && selectedContextType !== "series";
     const indexState = indexSnapshot?.seriesId === activeSeries?.id ? indexSnapshot.videoStates?.[video.id] : null;
     const selected = selectedVideoSet.has(video.id);
+    const watch = videoWatch(preferenceStorage, activeSeries.id, video);
     return (
       <div
         key={video.id}
@@ -1123,7 +1130,7 @@ export function WorkspaceLibraryPanel({
         )}
         <div className="relative h-[45px] w-[80px] shrink-0 overflow-hidden rounded-lg border border-line-soft">
           <WorkspaceCover url={video.coverUrl} seed={video.id} iconSize={15} className={!video.processed && (video.isLinked || video.status === "linked") ? "opacity-70 grayscale-[0.5]" : ""} />
-          <WatchBadge stats={videoWatch(preferenceStorage, activeSeries.id, video)} />
+          <WatchBar stats={watch} />
           {formatDuration(video.durationSeconds) ? (
             <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 text-[10px] font-semibold tabular-nums leading-4 text-white">{formatDuration(video.durationSeconds)}</span>
           ) : null}
@@ -1132,9 +1139,10 @@ export function WorkspaceLibraryPanel({
           <span className={`line-clamp-2 text-sm font-medium leading-snug ${isActive ? "text-strong" : "text-body"}`}>
             {video.title}
           </span>
-          {/* Only exceptions get a status line; a processed video is the normal case. */}
+          {/* Only exceptions and watch progress get a status line; a processed video is the normal case. */}
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 empty:hidden">
             <VideoBadge video={video} />
+            <WatchLabel stats={watch} />
             <VideoIndexBadge
               state={indexState}
               rebuilding={indexRebuildPending || indexSnapshot?.status === "running"}

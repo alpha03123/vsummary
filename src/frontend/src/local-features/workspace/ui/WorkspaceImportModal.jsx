@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X, Loader2, CheckCircle2, AlertCircle, FolderUp, Film, Search } from "lucide-react";
+import { X, Loader2, CheckCircle2, AlertCircle, FolderUp, FolderOpen, FilePlus2, Film, Search } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { WorkspaceExpandableSelect,WorkspaceImportSelection,useWorkspaceRuntime } from "@alpha03123/vsummary-workspace-ui";
 
@@ -86,13 +86,13 @@ export function WorkspaceImportModal({
   }, [chaoxingCourses, normalizedChaoxingCourseSearch]);
   const selectedFileSummary = useMemo(() => {
     if (!sourcePaths.length) {
-      return "未选择文件";
+      return status === "selecting" ? "正在等待选择…" : "还没有选择文件";
     }
     if (sourcePaths.length === 1) {
       return sourcePaths[0].split(/[\\/]/).pop() || sourcePaths[0];
     }
     return `已选择 ${sourcePaths.length} 个文件`;
-  }, [sourcePaths]);
+  }, [sourcePaths, status]);
 
   const hasLocalMedia = sourcePaths.length > 0;
   const hardlinkUnavailable = hasLocalMedia && !hardlinkAvailable;
@@ -117,7 +117,6 @@ export function WorkspaceImportModal({
       disabled: status === "loading" || status === "selecting",
     },
   ];
-  const selectedStorageDescription = storageOptions.find((option) => option.id === storageMode)?.description;
 
   useEffect(() => {
     loadChaoxingStatusRef.current = onLoadChaoxingStatus;
@@ -436,7 +435,7 @@ export function WorkspaceImportModal({
                   }`}
               >
                 本地媒体
-                <p className="mt-1 text-xs font-medium opacity-70">复制文件到 videos 目录。</p>
+                <p className="mt-1 text-xs font-medium opacity-70">导入电脑里的视频和音频</p>
               </button>
               <button
                 type="button"
@@ -447,7 +446,7 @@ export function WorkspaceImportModal({
                   }`}
               >
                 外部来源
-                <p className="mt-1 text-xs font-medium opacity-70">外部API下载</p>
+                <p className="mt-1 text-xs font-medium opacity-70">粘贴链接，从网站下载</p>
               </button>
             </div>
 
@@ -673,35 +672,33 @@ export function WorkspaceImportModal({
             ) : null}
 
             {sourceType === "local" ? (
-              <div>
-                <label className="mb-2 block text-xs font-bold tracking-wide text-subtle">
-                  选择媒体文件
-                  <button type="button" disabled={status === "loading" || status === "selecting"}
-                    className="float-right font-semibold text-accent" onClick={() => handleSelectLocalMedia(true)}>选择文件夹（含子目录）</button>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => handleSelectLocalMedia(false)}
-                  disabled={status === "loading" || status === "selecting"}
-                  className="flex w-full flex-col gap-2 rounded-2xl border border-dashed border-line-strong bg-muted px-4 py-4 text-left transition hover:border-accent hover:bg-accent/5 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  <div className="flex items-center gap-2 text-sm font-semibold text-body">
-                    <Film size={16} />
-                    {selectedFileSummary}
-                  </div>
-                  <p className="text-xs text-subtle">
-                    {isSeriesCreation ? selectedStorageDescription : "点击后可选择多个媒体文件。"}
-                  </p>
-                </button>
+              <div role="group" aria-label="视频和音频" className="rounded-2xl border border-dashed border-line-strong bg-muted p-4">
+                <p className="flex min-w-0 items-center gap-2 text-sm font-semibold text-body">
+                  <Film size={16} className="shrink-0" aria-hidden="true" />
+                  <span className="truncate">{selectedFileSummary}</span>
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {[
+                    { folder: false, label: "选择文件", Icon: FilePlus2 },
+                    { folder: true, label: "选择文件夹", Icon: FolderOpen },
+                  ].map(({ folder, label, Icon }) => (
+                    <button key={label} type="button" onClick={() => handleSelectLocalMedia(folder)}
+                      disabled={status === "loading" || status === "selecting"}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3 py-2.5 text-sm font-semibold text-body transition-colors hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-60">
+                      <Icon size={16} aria-hidden="true" />{label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2.5 text-xs leading-relaxed text-subtle">文件可以多选。选文件夹时，子文件夹里的视频和音频也会一起找出来，导入前可以再挑选。</p>
               </div>
             ) : null}
 
-            {status === "loading" && localProgress && <div className="min-w-0 text-sm text-body" role="status">
+            {status === "loading" && localProgress && <div className="min-w-0 rounded-2xl border border-accent/20 bg-accent/5 p-4 text-xs font-semibold text-body" role="status">
               <div className="flex items-center justify-between gap-3">
-                <span className="truncate">正在导入 {localProgress.filename}</span>
-                <span className="shrink-0 tabular-nums">已完成 {localProgress.done} / {localProgress.total}</span>
+                <span className="truncate" title={localProgress.filename}>正在导入 {localProgress.filename}</span>
+                <span className="shrink-0 tabular-nums text-accent">已完成 {localProgress.done} / {localProgress.total}</span>
               </div>
-              <progress className="mt-2 block h-2 w-full accent-accent" max={localProgress.total} value={localProgress.done}/>
+              <progress className="workspace-progress mt-2 block h-1.5 w-full" aria-label="导入进度" max={localProgress.total} value={localProgress.done}/>
             </div>}
             {status === "success" && preview ? (
               <motion.div

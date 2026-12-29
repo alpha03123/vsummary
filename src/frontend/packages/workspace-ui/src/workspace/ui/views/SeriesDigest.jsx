@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Download, LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
 import { useWorkspaceRuntime } from "../../../runtime/WorkspaceProvider";
+import { formatTotalMinutes } from "./WorkspaceStudyPlanView";
 import { WorkspaceMarkdownMessage } from "../shared/WorkspaceMarkdownMessage";
 
 export function SeriesDigest({ series, onPreviews, onOpenVideo }) {
@@ -70,9 +71,9 @@ export function SeriesDigest({ series, onPreviews, onOpenVideo }) {
   return (
     <article className="w-full max-w-3xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight text-strong">{series.title}</h2>
-          <p className="mt-1 text-xs text-subtle">共 {series.videos.length} 集 · 已整理 {count} 集{duration > 0 && " · " + Math.ceil(duration / 60) + " 分钟"}</p>
+        <div className="min-w-0">
+          <h2 className="break-words text-xl font-bold tracking-tight text-strong">{series.title}</h2>
+          <p className="mt-1 text-xs text-subtle">共 {series.videos.length} 集{count < series.videos.length && ` · ${count} 集已有概括`}{duration > 0 && ` · 总时长 ${formatTotalMinutes(Math.ceil(duration / 60))}`}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-subtle">
           {content && ["md", "html"].map((format) => (
@@ -99,18 +100,20 @@ export function SeriesDigest({ series, onPreviews, onOpenVideo }) {
               <span>{progress?.detail || "正在准备生成全局概括"}</span>
               {progress?.progress != null && <span>{Math.round(progress.progress)}%</span>}
             </div>
-            <progress className="block h-1 w-full accent-accent" max="100" value={progress?.progress ?? undefined} />
+            <progress className="workspace-progress block h-1 w-full" aria-label="全局概括生成进度" max="100" value={progress?.progress ?? undefined} />
           </div>
         ) : !digest ? (error ? null : "正在读取全局概括…")
-          : !count ? "请先生成至少一集的 AI 概括，再提炼整个系列的重点。"
-          : digest.stale ? "系列内容有变化，可重新生成全局概括。"
-          : !content ? `根据已有概括的 ${count} 集提炼系列重点，未生成概括的视频会跳过。` : null}
+          : !count ? "至少有一集生成 AI 概括后，才能提炼整个系列的重点。"
+          : digest.stale ? "系列内容有更新，重新生成后全局概括才会同步。"
+          : !content ? count < series.videos.length
+            ? `将根据已有概括的 ${count} 集提炼重点，其余 ${series.videos.length - count} 集暂不纳入。`
+            : `将根据全部 ${count} 集的 AI 概括，提炼整个系列的重点。` : null}
         {error && <div className="mt-2 text-warning" role="alert">
           {error}{content && " 上次生成的概括已保留。"}
           {!digest && <button type="button" className="ml-2 underline" onClick={() => setRevision((n) => n + 1)}>重新读取</button>}
         </div>}
       </div>
-      {content && <div className="markdown-body mt-3 text-base text-body [&>div]:gap-0 [&_p]:leading-8">
+      {content && <div className="markdown-body mt-3 text-base text-body [&>div]:gap-0 [&_p]:leading-8 [&_ol]:list-decimal [&_ul]:list-disc">
         <WorkspaceMarkdownMessage content={content} videoLinks={videoLinks} />
       </div>}
     </article>

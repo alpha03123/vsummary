@@ -734,14 +734,6 @@ export function WorkspaceSettingsPanel({
                 </div>
 
                 <WorkspaceSettingRow
-                  title="B 站下载画质"
-                  description="仅影响之后的下载。可选画质取决于视频和当前登录账号。"
-                >
-                  <WorkspaceSegmentedControl value={ui.bilibiliQuality}
-                    options={[{id:"480p",label:"480P"}, {id:"720p",label:"720P"}, {id:"1080p",label:"1080P"}, {id:"best",label:"最高可用"}]}
-                    onChange={value => onChangeSetting("bilibiliQuality",value)} />
-                </WorkspaceSettingRow>
-                <WorkspaceSettingRow
                   title="输出语言"
                   description="AI 生成内容使用的语言。已生成的内容需重新生成后才会改变。"
                 >
@@ -1529,9 +1521,18 @@ export function WorkspaceSettingsPanel({
                 <div className="mb-2">
                   <h3 className="text-2xl font-bold text-strong">下载管理</h3>
                   <p className="text-[13px] text-subtle mt-2">
-                    管理内容下载
+                    视频下载画质，以及模型的下载和镜像
                   </p>
                 </div>
+
+                <WorkspaceSettingRow
+                  title="B 站下载画质"
+                  description="只影响之后下载的视频。没有这一档时会选更低的画质，实际能下载的画质还取决于视频和登录的 B 站账号。"
+                >
+                  <WorkspaceSegmentedControl value={ui.bilibiliQuality}
+                    options={[{id:"480p",label:"480P"}, {id:"720p",label:"720P"}, {id:"1080p",label:"1080P"}, {id:"best",label:"最高"}]}
+                    onChange={value => onChangeSetting("bilibiliQuality",value)} />
+                </WorkspaceSettingRow>
 
                 <WorkspaceSettingRow
                   title="HuggingFace 镜像地址"

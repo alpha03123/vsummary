@@ -110,6 +110,14 @@ describe("WorkspaceVideoPlayer", () => {
     expect(pauseSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps captions on screen when the player controls auto-hide", () => {
+    const { container } = render(
+      <WorkspaceVideoPlayer videoSource="/api/videos/s1/v1/preview" subtitleSource="/captions.vtt" />,
+    );
+    // media-chrome fades every child without this attribute together with the control bar.
+    expect(container.querySelector("media-controller > [noautohide]")).toBeInTheDocument();
+  });
+
   it("keeps the native track selected in windowed mode and carries native CC changes through fullscreen", () => {
     const track = new EventTarget();
     track.mode = "disabled";
