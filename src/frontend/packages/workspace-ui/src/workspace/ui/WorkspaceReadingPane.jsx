@@ -274,9 +274,9 @@ export function WorkspaceReadingPane({
                           onSelectVideo(activeSeries.id, videoId, request);
                         }
                       }}
-                      onOpenVideoOverview={(videoId) => {
+                      onOpenVideoOverview={(videoId, request) => {
                         if (onOpenVideoTool) {
-                          onOpenVideoTool(activeSeries.id, videoId, "overview");
+                          onOpenVideoTool(activeSeries.id, videoId, "overview", request ? { ...request, videoId } : null);
                         } else {
                           onSelectVideo(activeSeries.id, videoId);
                           onSelectTool("overview");

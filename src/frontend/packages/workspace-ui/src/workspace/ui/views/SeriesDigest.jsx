@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, RefreshCw, Sparkles } from "lucide-react";
 import { useWorkspaceRuntime } from "../../../runtime/WorkspaceProvider";
 import { formatTotalMinutes } from "./WorkspaceStudyPlanView";
@@ -12,6 +12,25 @@ export function SeriesDigest({ series, onOpenVideo, onPlay, onAvailability }) {
   const [progress, setProgress] = useState(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [playError, setPlayError] = useState("");
+  const playbackCheck = useRef(null);
+  useEffect(() => () => playbackCheck.current?.abort(), []);
+
+  async function openSegment(videoId, request) {
+    if (!host.canPlayVideo) return onPlay(videoId, request);
+    playbackCheck.current?.abort();
+    const controller = new AbortController();
+    playbackCheck.current = controller;
+    setPlayError("");
+    try {
+      const allowed = await host.canPlayVideo(series.id, videoId, controller.signal);
+      if (controller.signal.aborted) return;
+      if (allowed) onPlay(videoId, request);
+      else onOpenVideo(videoId, request);
+    } catch (reason) {
+      if (!controller.signal.aborted) setPlayError(reason.message);
+    }
+  }
   const count = series.videos.filter((video) => video.processed).length;
   const inputs = JSON.stringify(series.videos.map(({ id, processed, summaryVersion }) => [id, processed, summaryVersion]));
 
@@ -107,7 +126,8 @@ export function SeriesDigest({ series, onOpenVideo, onPlay, onAvailability }) {
           {!digest && <button type="button" className="ml-2 underline" onClick={() => setRevision((n) => n + 1)}>重新读取</button>}
         </div>}
       </div>
-      {digest && <DigestReading series={series} digest={digest} onOpen={onOpenVideo} onPlay={onPlay} />}
+      {playError && <p role="alert" className="text-sm text-warning">{playError}</p>}
+      {digest && <DigestReading series={series} digest={digest} onOpen={onOpenVideo} onPlay={openSegment} />}
     </article>
   );
 }

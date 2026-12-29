@@ -13,6 +13,11 @@ export function useWatchRevision() {
   return useSyncExternalStore(subscribe, () => revision);
 }
 
+export function notifyWatchProgressChanged() {
+  revision++;
+  listeners.forEach(notify => notify());
+}
+
 export function unionRanges(ranges) {
   const result = [];
   for (const [start, end] of [...ranges].sort((a,b) => a[0] - b[0])) {
@@ -80,8 +85,7 @@ export function usePlayedRanges(ref, id, source, storage) {
       const value = JSON.stringify({ duration, ranges });
       if (value === JSON.stringify(previous)) return;
       storage.setItem(keyFor(id), value);
-      revision++;
-      listeners.forEach(notify => notify());
+      notifyWatchProgressChanged();
     }
     const events = ["timeupdate","ended","pause","seeking"];
     events.forEach(name => media.addEventListener(name, save));

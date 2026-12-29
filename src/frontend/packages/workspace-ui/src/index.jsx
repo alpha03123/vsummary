@@ -1,4 +1,5 @@
 import "./styles.css";
+export { unionRanges, notifyWatchProgressChanged } from "./workspace/ui/watchProgress";
 export {useWorkspaceController} from "./workspace/model/useWorkspaceController";
 export {createWorkspaceApi} from "./workspace/model/workspaceApi";
 export {isBilibiliInboxSeries} from "./workspace/model/workspaceControllerConstants";
