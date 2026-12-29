@@ -14,6 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
+from backend.video_summary.generation.prompts import segments_to_text
 from backend.video_summary.infrastructure.llm.prompts.notes import build_ai_note_prompt
 from backend.core.citations import CitationReference, CitationSlot
 from backend.shared.llm import LiteLLMCompletionGateway, build_multimodal_user_content
@@ -95,11 +96,7 @@ class LiteLLMNoteGenerator:
         note_max_images: int,
         note_image_min_gap_seconds: float,
     ) -> Generator[list[dict[str, object]], AiSummaryPayload, GeneratedVideoAiNoteDTO]:
-        transcript_text = "\n".join(
-            f"[{segment.start_seconds:.3f}-{segment.end_seconds:.3f}] {segment.text.strip()}"
-            for segment in transcript.segments
-            if segment.text.strip()
-        )
+        transcript_text = segments_to_text(transcript.segments)
         if not transcript_text:
             raise ValueError("视频转写为空，无法生成 AI 概括。")
         prompt = build_ai_note_prompt(

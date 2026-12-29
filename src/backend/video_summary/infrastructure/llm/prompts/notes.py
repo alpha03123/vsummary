@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from backend.video_summary.generation.prompts.summary import transcript_context
 from backend.video_summary.library.models import VideoAiNoteVisualContextDTO
 from backend.shared.llm.output_language import build_output_language_rule
 
@@ -93,8 +94,8 @@ def build_ai_note_prompt(
     )
     visual_section = _build_visual_section(visual_context, note_visual_mode, note_max_images)
     return (
+        f"{transcript_context(title, transcript_text)}"
         "你是专业的视频笔记助手，擅长把视频转写整理成内容完整、条理清晰、可以直接复习的 Markdown 笔记。\n\n"
-        f"视频标题：{title}\n"
         f"概括风格：{resolved_template['label']}。{resolved_template['instruction']}\n\n"
         "写作要求：\n"
         "1. 记录全面：视频讲到的实质内容都写进笔记，包括观点、论证、细节、例子、数据和结论；不要只留骨架。\n"
@@ -110,7 +111,7 @@ def build_ai_note_prompt(
         "不要照抄视频标题，不要用感叹号、营销词或活动标签。\n"
         "- 只输出最终 Markdown 正文，不要用代码块包裹，也不要加开场白或结束语。\n"
         "- 编号标题统一写成 `## 1. 标题`；如需加粗编号，写成 `1\\. **内容**`，避免被渲染成有序列表。\n"
-        f"{summary_section}{outline_section}{visual_section}\n视频转写（格式：时间 - 内容）：\n---\n{transcript_text.strip()}\n---"
+        f"{summary_section}{outline_section}{visual_section}"
         + build_output_language_rule(output_language)
     )
 

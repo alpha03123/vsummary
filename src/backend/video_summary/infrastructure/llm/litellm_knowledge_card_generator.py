@@ -9,7 +9,6 @@ from __future__ import annotations
 from backend.core.preferences import preference_cache_key
 from backend.video_summary.infrastructure.config.user_preferences import load_effective_settings
 
-import json
 from pathlib import Path
 from threading import Lock
 
@@ -20,6 +19,7 @@ from backend.shared.llm.output_language import build_output_language_rule
 from backend.shared.llm.usage import LlmUsageCategory, LlmUsageRecorder
 from backend.video_summary.infrastructure.video_summary_runtime import build_litellm_completion_gateway
 from backend.video_summary.infrastructure.config.settings import ensure_settings_file
+from backend.video_summary.infrastructure.llm.prompts.context import summary_context
 from backend.video_summary.infrastructure.llm.prompts import KNOWLEDGE_CARD_PROMPT_TEMPLATE
 from backend.video_summary.library.models import KnowledgeCardDTO
 
@@ -239,8 +239,7 @@ def build_knowledge_card_prompt(
         渲染完成的提示词字符串。
     """
     prompt = KNOWLEDGE_CARD_PROMPT_TEMPLATE.format(
-        title=title,
-        summary_json=json.dumps(summary_data, ensure_ascii=False, indent=2),
+        context=summary_context(title, summary_data),
     )
     if visual_evidence_text.strip():
         prompt = f"{prompt}\n画面证据：\n{visual_evidence_text.strip()}\n"
