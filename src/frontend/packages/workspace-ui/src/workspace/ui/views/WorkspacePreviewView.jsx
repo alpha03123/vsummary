@@ -8,6 +8,8 @@ import {
 import { WorkspaceSubtitleDisplay } from "../WorkspaceSubtitleDisplay";
 import { useNativeFullscreenSubtitles } from "../useNativeFullscreenSubtitles";
 import { useVideoProgress, useVideoVolume } from "../workspacePlaybackPreferences";
+import { PlayerFrame } from "../PlayerFrame";
+import { usePlayedRanges } from "../watchProgress";
 import { buildVideoKey } from "../../model/workspaceControllerUtils";
 
 export function WorkspacePreviewView({
@@ -32,6 +34,7 @@ export function WorkspacePreviewView({
   const updateSubtitleStyle = (next) => setSubtitleStyle((current) => ({ ...current, ...next }));
   const { resumeSeconds, saveProgress, clearProgress } = useVideoProgress(buildVideoKey(seriesId, videoId), preferenceStorage);
   useVideoVolume(previewVideoRef, previewSource, preferenceStorage);
+  usePlayedRanges(previewVideoRef, buildVideoKey(seriesId,videoId), previewSource, preferenceStorage);
   const nativeFullscreen = useNativeFullscreenSubtitles({
     videoRef: previewVideoRef,
     subtitleTrackRef,
@@ -81,13 +84,12 @@ export function WorkspacePreviewView({
             />
         </div>
       ) : null}
-      <div className="workspace-elevated-panel relative overflow-hidden rounded-3xl border bg-black shadow-sm">
+      <PlayerFrame videoRef={previewVideoRef} source={previewSource} storage={preferenceStorage}>
         <video
           key={previewSource}
           ref={previewVideoRef}
           className={`h-full w-full max-h-[72dvh] bg-black${showSubtitleOverlay ? " workspace-video-overlay-captions" : ""}`}
-          controls
-          controlsList="nodownload noplaybackrate noremoteplayback"
+          slot="media"
           disablePictureInPicture
           preload="metadata"
           onTimeUpdate={(event) => {
@@ -116,7 +118,7 @@ export function WorkspacePreviewView({
             style={{ ...subtitleStyle, onPositionChange: (position) => updateSubtitleStyle({ position }) }}
           />
         ) : null}
-      </div>
+      </PlayerFrame>
     </div>
   );
 }

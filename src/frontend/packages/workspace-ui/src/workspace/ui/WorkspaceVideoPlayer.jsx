@@ -1,3 +1,5 @@
+import { PlayerFrame } from "./PlayerFrame";
+import { usePlayedRanges } from "./watchProgress";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Download } from "lucide-react";
 
@@ -16,6 +18,8 @@ export function WorkspaceVideoPlayer({
   onTimeUpdate,
   resumeSeconds = null,
   onPlaybackEnded,
+  videoKey,
+  continuePlayback,
   subtitlesEnabled = Boolean(subtitleSource),
   onSubtitlesEnabledChange = () => {},
   subtitleStyle = DEFAULT_SUBTITLE_STYLE,
@@ -31,6 +35,7 @@ export function WorkspaceVideoPlayer({
   const subtitleTrackRef = useRef(null);
   const resumedVideoSourceRef = useRef(null);
   const isAudioSource = videoSourceType === "audio";
+  usePlayedRanges(videoRef, videoKey, videoSource, preferenceStorage);
   useVideoVolume(videoRef, isAudioSource ? null : videoSource, preferenceStorage);
   const nativeFullscreen = useNativeFullscreenSubtitles({
     videoRef,
@@ -123,19 +128,24 @@ export function WorkspaceVideoPlayer({
         </div>
       ) : videoSource ? (
         <div className="workspace-video-stage flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-          <div className="workspace-video-frame relative overflow-hidden rounded-3xl border border-line bg-soft shadow-sm">
+          <PlayerFrame videoRef={videoRef} storage={preferenceStorage} source={videoSource} continuous>
             <video
               key={videoSource}
               ref={attachVideo}
-              onLoadedMetadata={(event) => onReady?.(event.currentTarget.currentTime)}
+              onLoadedMetadata={(event) => {
+                onReady?.(event.currentTarget.currentTime);
+                if (continuePlayback?.current && !playerSeekRequest) startVideoPlayback(event.currentTarget);
+              }}
               onError={() => onReady?.(null)}
               className={`h-full w-full object-contain${showSubtitleOverlay ? " workspace-video-overlay-captions" : ""}`}
-              controls
-              controlsList="nodownload noplaybackrate noremoteplayback"
+              slot="media"
               disablePictureInPicture
               preload="metadata"
-              onPlay={() => onPlaybackStateChange(true)}
-              onPause={() => onPlaybackStateChange(false)}
+              onPlay={() => { if (continuePlayback) continuePlayback.current = true; onPlaybackStateChange(true); }}
+              onPause={event => {
+                if (continuePlayback && !event.currentTarget.ended) continuePlayback.current = false;
+                onPlaybackStateChange(false);
+              }}
               onEnded={() => {
                 onPlaybackStateChange(false);
                 onPlaybackEnded?.();
@@ -165,7 +175,7 @@ export function WorkspaceVideoPlayer({
                 style={{ ...subtitleStyle, onPositionChange: (position) => onSubtitleStyleChange({ ...subtitleStyle, position }) }}
               />
             ) : null}
-          </div>
+          </PlayerFrame>
         </div>
       ) : (
         // 未下载的媒体没有可播放源：给一个和播放器等大的 16:9 占位，

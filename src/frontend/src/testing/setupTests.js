@@ -1,6 +1,22 @@
 import "@testing-library/jest-dom/vitest";
 import { vi } from "vitest";
 
+// jsdom exposes plain arrays for track lists. Browsers expose EventTargets.
+for (const name of ["textTracks", "audioTracks", "videoTracks"]) {
+  const lists = new WeakMap();
+  Object.defineProperty(HTMLMediaElement.prototype, name, {
+    configurable: true,
+    get() {
+      if (!lists.has(this)) lists.set(this, Object.assign(new EventTarget(), {length: 0, [Symbol.iterator]: Array.prototype.values}));
+      return lists.get(this);
+    },
+  });
+}
+
+window.matchMedia = query => ({
+  media: query, matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+});
+
 HTMLCanvasElement.prototype.getContext = vi.fn(function getContext(type) {
   if (type !== "2d") {
     return null;

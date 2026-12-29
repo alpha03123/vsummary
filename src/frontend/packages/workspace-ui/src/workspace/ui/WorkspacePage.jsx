@@ -6,6 +6,9 @@ import { WorkspaceVideoScopePane } from "./WorkspaceVideoScopePane";
 import { WorkspaceToolbar } from "./WorkspaceToolbar";
 import { WorkspaceScopeBar } from "./WorkspaceScopeBar";
 import { WorkspaceFinishedToast } from "./WorkspaceFinishedToast";
+import { isGenerationSnapshotActive } from "../model/workspaceState";
+import { loadVideoSort } from "./seriesFolderGroups";
+import { sortVideos } from "./sortVideos";
 import { WorkspaceVideoPlayer } from "./WorkspaceVideoPlayer";
 import { useVideoProgress } from "./workspacePlaybackPreferences";
 import { buildVideoKey } from "../model/workspaceControllerUtils";
@@ -55,6 +58,24 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
   const onboardingExtra = hostOnboardingExtra ?? host.onboarding?.extra ?? null;
   const { shell, chat, generation, actions } = page;
   const visibleError = shell.state.error || generation.videoDownloadError;
+  const tasks = Object.values(shell.state.generationTasksByKey ?? {});
+  const [tracked, setTracked] = useState(null);
+  const lastTask = tracked && shell.state.generationTasksByKey[tracked];
+  const running = tasks.find(task => isGenerationSnapshotActive(task.snapshot));
+  const backgroundTask = !generation.showOverlay && (running || lastTask);
+  useEffect(() => {
+    if (running && !generation.showOverlay) setTracked(running.taskKey);
+    else if (generation.showOverlay) setTracked(null);
+  }, [running?.taskKey, generation.showOverlay]);
+  const returnToTask = task => {
+    setTracked(null);
+    if (task.videoId) actions.selectVideo(task.seriesId, task.videoId);
+    else {
+      actions.selectSeries(task.seriesId);
+      actions.selectSeriesContext();
+    }
+    if (isNarrow) setIsSidebarOpen(false);
+  };
   const {
     state,
     ui,
@@ -133,7 +154,10 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
       return resolved;
     });
   };
-  const [followOverviewPlayback, setFollowOverviewPlayback] = useState(false);
+  const [followOverviewPlayback, setFollowOverviewPlayback] = useState(() => state.preferenceStorage.getItem("follow-overview") === "true");
+  useEffect(() => {
+    state.preferenceStorage.setItem("follow-overview", String(followOverviewPlayback));
+  }, [followOverviewPlayback, state.preferenceStorage]);
   const [chatDraft, setChatDraft] = useState("");
   const containerRef = useRef(null);
   const settingsModalRef = useRef(null);
@@ -184,6 +208,18 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
 
   const selectedVideoKey = buildVideoKey(activeSeries?.id, selectedVideo?.id);
   const { resumeSeconds, saveProgress, clearProgress } = useVideoProgress(selectedVideoKey, state.preferenceStorage);
+  const continuePlayback = useRef(false);
+  const handlePlaybackEnded = () => {
+    clearProgress();
+    continuePlayback.current = false;
+    if (state.preferenceStorage.getItem("continuous-play") === "false" || !activeSeries) return;
+    const ordered = sortVideos(activeSeries.videos, loadVideoSort(activeSeries.id, state.preferenceStorage));
+    const index = ordered.findIndex(v => v.id === selectedVideo.id);
+    const next = ordered[index+1];
+    if (index < 0 || !next || next.status === "source_missing" || next.sourceType === "audio") return;
+    continuePlayback.current = true;
+    actions.selectVideo(activeSeries.id, next.id);
+  };
   const handlePlaybackTime = (seconds) => {
     setPlaybackTime(seconds);
     saveProgress(seconds);
@@ -192,7 +228,6 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
   useEffect(() => {
     setPlaybackTime(null);
     setPreviewPlaying(false);
-    setFollowOverviewPlayback(false);
   }, [selectedVideoKey]);
 
   const previewOpen = getStudioPanelIds(layout.studioLayout)
@@ -375,7 +410,8 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
               playerRef,
               onReady: setPlaybackTime,
               onTimeUpdate: handlePlaybackTime,
-              onPlaybackEnded: clearProgress,
+              onPlaybackEnded: handlePlaybackEnded,
+              continuePlayback, videoKey: selectedVideoKey,
               preferenceStorage: state.preferenceStorage,
               subtitlesEnabled: previewSubtitlesEnabled,
               onSubtitlesEnabledChange: setPreviewSubtitlesEnabled,
@@ -400,7 +436,8 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
             playerRef={playerRef}
             onReady={setPlaybackTime}
             onTimeUpdate={handlePlaybackTime}
-            onPlaybackEnded={clearProgress}
+            onPlaybackEnded={handlePlaybackEnded}
+            continuePlayback={continuePlayback} videoKey={selectedVideoKey}
             preferenceStorage={state.preferenceStorage}
             subtitlesEnabled={previewSubtitlesEnabled}
             onSubtitlesEnabledChange={setPreviewSubtitlesEnabled}
@@ -802,6 +839,20 @@ export function WorkspacePage({ page, panels = {}, toolbarExtras = null, toolbar
 
           {/* Loading Overlay when generating AI Summary */}
           <AnimatePresence>
+            {backgroundTask && (
+              <div className="fixed bottom-32 left-4 z-50 flex max-w-[75vw] items-center gap-2 rounded-2xl border border-line bg-surface px-4 py-3 text-xs text-body shadow-lg">
+                <button className="flex min-w-0 items-center gap-2" type="button" onClick={() => returnToTask(backgroundTask)}>
+                  {running ? <>
+                    <LoaderCircle size={16} className="shrink-0 animate-spin text-accent" />
+                    <span className="truncate">{running.snapshot.detail || "查看后台任务"}</span>
+                    {running.snapshot.progress != null && <span>{Math.round(running.snapshot.progress)}%</span>}
+                  </> : backgroundTask.snapshot.status === "failed" ? (
+                    <span className="truncate text-danger" title={backgroundTask.snapshot.error}>生成失败 · 返回查看并重试</span>
+                  ) : backgroundTask.snapshot.status === "cancelled" ? "已取消 · 返回任务" : "已生成 · 查看结果"}
+                </button>
+                {!running && <button type="button" aria-label="关闭任务提示" onClick={() => setTracked(null)}><X size={14}/></button>}
+              </div>
+            )}
             {activeSeries && generation.showOverlay && generation.snapshot && (
               <Suspense fallback={null}>
                 <WorkspaceGenerationOverlay

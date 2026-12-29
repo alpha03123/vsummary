@@ -5,6 +5,12 @@ import { useWorkspaceRuntime } from "../../../runtime/WorkspaceProvider";
 import { WorkspaceDialog } from "../shared/WorkspaceDialog";
 import { WorkspaceGenerationStatus } from "../shared/WorkspaceGenerationStatus";
 import { WorkspaceStateBlock } from "../shared/WorkspaceStateBlock";
+import { planWatch, useWatchRevision } from "../watchProgress";
+
+function watchTime(stats) {
+  if (stats.total < 60) return "已看 " + Math.floor(stats.watched) + " / " + Math.ceil(stats.total) + " 秒";
+  return `已看 ${Math.round(stats.watched/60)} / ${Math.round(stats.total/60)} 分钟`;
+}
 
 const DAILY_MINUTE_OPTIONS = [20, 30, 45, 60, 90];
 const DEFAULT_DAILY_MINUTES = 45;
@@ -55,7 +61,10 @@ export function scheduleSessions(sessions, progress, today = new Date()) {
  * 这样云端可以在提交前插入计费确认。
  */
 export function WorkspaceStudyPlanView({ scope, seriesId, videoId, available, seriesVideos = [], onGenerate, onOpenSegment, onOpenSeriesPlan }) {
-  const { api } = useWorkspaceRuntime();
+  const { api, host } = useWorkspaceRuntime();
+  const storage = host.storage;
+  useWatchRevision();
+  const inFlight = useRef(false);
   const [plan, setPlan] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -122,6 +131,8 @@ export function WorkspaceStudyPlanView({ scope, seriesId, videoId, available, se
   }
 
   async function toggleDone(session) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setSavingIndex(session.index);
     setError(null);
     try {
@@ -130,14 +141,26 @@ export function WorkspaceStudyPlanView({ scope, seriesId, videoId, available, se
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ plan_id: plan.id ?? null, index: session.index, completed_on: session.completedOn ? null : localIsoDate(new Date()) }),
       });
-      setPlan(updated);
+      if (session.completedOn) storage.setItem(undoKey(session), "1");
+      else storage.removeItem(undoKey(session));
+      setPlan(current => current?.id === plan.id ? updated : current);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "进度保存失败");
     } finally {
+      inFlight.current = false;
       setSavingIndex(null);
     }
   }
 
+  const undoKey = session => `manual-incomplete:${seriesId}:${plan.id}:${session.index}`;
+  const allSessions = scheduleSessions(plan?.sessions ?? [], plan?.progress).map(session => ({
+    ...session, watch: planWatch(storage, seriesId, session.segments ?? []),
+  }));
+  useEffect(() => {
+    if (!plan || loading || error || progress || savingIndex !== null) return;
+    const due = allSessions.find(s => s.isToday && s.watch.complete && !storage.getItem(undoKey(s)));
+    if (due) void toggleDone(due);
+  });
   const hasProgress = Object.keys(plan?.progress ?? {}).length > 0;
   const dialog = (
     <DailyMinutesDialog
@@ -194,7 +217,6 @@ export function WorkspaceStudyPlanView({ scope, seriesId, videoId, available, se
     );
   }
 
-  const allSessions = scheduleSessions(Array.isArray(plan.sessions) ? plan.sessions : [], plan.progress);
   if (scope === "video") {
     const videoSessions = allSessions.filter((session) => (session.segments ?? []).some((segment) => segment.video_id === videoId));
     if (!videoSessions.length) {
@@ -217,11 +239,12 @@ export function WorkspaceStudyPlanView({ scope, seriesId, videoId, available, se
           <OpenSeriesPlanButton onClick={onOpenSeriesPlan} label="查看课程计划" subtle />
         </section>
         {error ? <p className="text-sm text-danger">{error}</p> : null}
-        <SessionList sessions={videoSessions} scope="series" expandAll savingIndex={savingIndex} onToggleDone={toggleDone} onOpenSegment={onOpenSegment} />
+        <SessionList seriesId={seriesId} sessions={videoSessions} scope="series" expandAll savingIndex={savingIndex} onToggleDone={toggleDone} onOpenSegment={onOpenSegment} />
       </div>
     );
   }
   const sessions = allSessions;
+  const course = planWatch(storage, seriesId, sessions.flatMap(s => s.segments ?? []));
   const currentPosition = sessions.findIndex((session) => !session.completedOn);
   const plannedVideoIds = new Set(sessions.flatMap((session) => (session.segments ?? []).map((segment) => segment.video_id)));
   const missingCount = scope === "series"
@@ -259,6 +282,14 @@ export function WorkspaceStudyPlanView({ scope, seriesId, videoId, available, se
         </button>
       </section>
 
+      {course.total > 0 && <section className="rounded-3xl border border-line-soft bg-surface p-5">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-sm font-semibold text-body">课程观看进度</span>
+          <span className="text-xs text-subtle">已学完 {sessions.filter(s => s.completedOn).length} / {sessions.length} 天</span>
+        </div>
+        <p className="my-2 text-sm text-subtle"><strong className="mr-3 text-3xl tabular-nums text-strong">{course.percent}%</strong>{watchTime(course)}</p>
+        <progress className="block h-2 w-full accent-accent" max="100" value={course.percent} aria-label="课程观看进度" />
+      </section>}
       {missingCount > 0 ? (
         <p className="rounded-2xl border border-warning-border bg-warning-subtle px-4 py-3 text-sm text-warning">
           {missingCount} 个视频尚未生成 AI 概括，未纳入计划。
@@ -276,7 +307,7 @@ export function WorkspaceStudyPlanView({ scope, seriesId, videoId, available, se
         </section>
       ) : null}
 
-      <SessionList sessions={sessions} scope={scope} toggledSessions={toggledSessions} onToggleExpanded={toggleExpanded} savingIndex={savingIndex} onToggleDone={toggleDone} onOpenSegment={onOpenSegment} />
+      <SessionList seriesId={seriesId} sessions={sessions} scope={scope} toggledSessions={toggledSessions} onToggleExpanded={toggleExpanded} savingIndex={savingIndex} onToggleDone={toggleDone} onOpenSegment={onOpenSegment} />
       {dialog}
     </div>
   );
@@ -305,7 +336,7 @@ function OpenSeriesPlanButton({ onClick, label, subtle = false }) {
 }
 
 /** 每一课一张卡片；默认只展开“今天”那一课（expandAll 时全部展开）。 */
-function SessionList({ sessions, scope, toggledSessions = null, onToggleExpanded = null, expandAll = false, savingIndex, onToggleDone, onOpenSegment }) {
+function SessionList({ seriesId, sessions, scope, toggledSessions = null, onToggleExpanded = null, expandAll = false, savingIndex, onToggleDone, onOpenSegment }) {
   const isExpanded = (session) => expandAll || Boolean(session.isToday) !== Boolean(toggledSessions?.has(session.index));
   return (
     <ol className="flex flex-col gap-3">
@@ -330,6 +361,7 @@ function SessionList({ sessions, scope, toggledSessions = null, onToggleExpanded
                     {session.dateLabel} · 第 {session.index} 天
                   </span>
                   <span className="mt-1 block text-base font-bold text-strong">{session.title}</span>
+                  {session.watch.total > 0 && <span className="mt-1 block text-xs tabular-nums text-subtle">{watchTime(session.watch)} · {session.watch.percent}%</span>}
                 </span>
               </button>
               <div className="flex shrink-0 items-center gap-3">
@@ -339,7 +371,7 @@ function SessionList({ sessions, scope, toggledSessions = null, onToggleExpanded
                 </span>
                 <button
                   type="button"
-                  disabled={savingIndex === session.index}
+                  disabled={savingIndex !== null}
                   onClick={() => onToggleDone(session)}
                   aria-pressed={Boolean(session.completedOn)}
                   className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${session.completedOn ? "border-success-border bg-success-subtle text-success" : "border-line bg-surface text-body hover:border-accent/30 hover:text-accent"}`}
@@ -349,7 +381,7 @@ function SessionList({ sessions, scope, toggledSessions = null, onToggleExpanded
                 </button>
               </div>
             </header>
-            {expanded ? <SessionBody session={session} scope={scope} indent={Boolean(onToggleExpanded)} onOpenSegment={onOpenSegment} /> : null}
+            {expanded ? <SessionBody seriesId={seriesId} session={session} scope={scope} indent={Boolean(onToggleExpanded)} onOpenSegment={onOpenSegment} /> : null}
           </li>
         );
       })}
@@ -377,7 +409,8 @@ function SectionTitle({ children, minutes }) {
   );
 }
 
-function SessionBody({ session, scope, indent = true, onOpenSegment }) {
+function SessionBody({ seriesId, session, scope, indent = true, onOpenSegment }) {
+  const {host} = useWorkspaceRuntime();
   const groups = groupSegmentsByVideo(session.segments);
   return (
     <div className={`mt-3 ${indent ? "pl-6" : ""}`}>
@@ -388,6 +421,7 @@ function SessionBody({ session, scope, indent = true, onOpenSegment }) {
         <div className="mt-1.5 flex flex-col gap-2">
           {groups.map((group, groupIndex) => {
             const first = group.segments[0];
+            const seen = planWatch(host.storage, seriesId, group.segments);
             const last = group.segments[group.segments.length - 1];
             return (
               <div key={`${group.videoId}-${groupIndex}`}>
@@ -399,6 +433,7 @@ function SessionBody({ session, scope, indent = true, onOpenSegment }) {
                   >
                     <PlayCircle size={16} strokeWidth={2.2} className="shrink-0 text-faint group-hover:text-accent" />
                     <span className="min-w-0 flex-1 truncate font-semibold text-strong">{group.videoTitle}</span>
+                    <span className="text-xs tabular-nums text-accent">{seen.percent}%</span>
                     <span className="shrink-0 font-mono text-xs text-subtle">
                       {formatPlanTime(first.start_seconds)}–{formatPlanTime(last.end_seconds)}
                     </span>

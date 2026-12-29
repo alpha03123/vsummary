@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { LoaderCircle, X } from "lucide-react";
+import { LoaderCircle, Minus, X } from "lucide-react";
 import { motion } from "framer-motion";
 
 import { generationStageLabel, visibleGenerationSteps } from "../model/generationSteps";
@@ -30,6 +30,7 @@ export function WorkspaceGenerationOverlay({
   onCancel,
   cancelLabel = "取消",
 }) {
+  const [compact, setCompact] = useState(true);
   const [liveElapsedSeconds, setLiveElapsedSeconds] = useState(0);
   const localStartedAtRef = useRef(null);
   const stepsRef = useRef(null);
@@ -65,6 +66,19 @@ export function WorkspaceGenerationOverlay({
   }, [generationSnapshot]);
 
   const elapsedLabel = formatDurationLabel(liveElapsedSeconds, "0秒");
+  if (compact) return (
+    <button type="button" onClick={() => setCompact(false)} aria-label={title + "，展开进度"}
+      className="fixed bottom-32 left-4 z-50 flex w-64 max-w-[calc(100vw-2.5rem)] items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-left shadow-lg">
+      <LoaderCircle size={17} className="shrink-0 animate-spin text-accent" />
+      <span className="min-w-0 flex-1">
+        <span className="flex justify-between gap-2 text-xs font-semibold text-strong">
+          <span className="truncate">{activeStageLabel || title}</span>
+          <span className="tabular-nums text-accent">{generationProgressLabel}</span>
+        </span>
+        <progress className="mt-2 block h-1 w-full accent-accent" aria-label="生成进度" max={100} value={hasRealGenerationProgress ? generationProgress : undefined}/>
+      </span>
+    </button>
+  );
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -79,8 +93,9 @@ export function WorkspaceGenerationOverlay({
         exit={{ scale: 0.9 }}
         transition={{ type: "spring", damping: 25, stiffness: 350 }}
         role="dialog" aria-modal="true" aria-label={title}
-        className="flex max-h-full w-[380px] max-w-full flex-col items-center gap-3 overflow-hidden rounded-3xl border border-line/60 bg-surface/95 p-6 text-center shadow-2xl"
+        className="relative flex max-h-full w-[380px] max-w-full flex-col items-center gap-3 overflow-hidden rounded-3xl border border-line/60 bg-surface/95 p-6 text-center shadow-2xl"
       >
+        <button type="button" className="absolute right-3 top-3 rounded-lg p-2 text-subtle hover:bg-soft" aria-label="收起进度" onClick={() => setCompact(true)}><Minus size={16} /></button>
         <LoaderCircle size={30} className="shrink-0 animate-spin text-accent" strokeWidth={2.5} />
         <div className="flex min-h-0 w-full flex-col">
           <h3 className="mb-1.5 text-base font-bold text-strong">{title}</h3>

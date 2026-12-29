@@ -50,6 +50,7 @@
     "katex": "^0.17.0",
     "markmap-view": "^0.18.12",
     "mdast-util-to-string": "^4.0.0",
+    "media-chrome": "^4.19.5",
     "react-chartjs-2": "^5.3.1",
     "react-markdown": "^10.1.0",
     "react-mosaic-component": "^7.1.0",

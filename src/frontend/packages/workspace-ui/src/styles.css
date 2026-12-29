@@ -727,6 +727,19 @@
   container-type: size;
 }
 
+media-controller.workspace-video-frame {
+  --media-control-background: transparent;
+  --media-control-hover-background: rgb(255 255 255 / 15%);
+  --media-control-padding: 8px;
+  --media-range-track-height: 4px;
+  --media-time-range-min-width: 32px;
+  container-type: inline-size;
+}
+media-controller.workspace-video-frame:fullscreen { width: 100%; height: 100%; border: none; border-radius: 0; }
+.workspace-video-frame media-control-bar { background: linear-gradient(transparent, rgb(0 0 0 / 78%)); padding: 14px 4px 3px; }
+.workspace-video-frame .watch-volume { max-width: 68px; }
+@container (max-width: 510px) { .workspace-video-frame .watch-volume { display: none; } }
+@container (max-width: 360px) { .workspace-video-frame media-time-display { display: none; } }
 .workspace-video-frame {
   width: min(100cqw, calc(100cqh * 16 / 9));
   aspect-ratio: 16 / 9;

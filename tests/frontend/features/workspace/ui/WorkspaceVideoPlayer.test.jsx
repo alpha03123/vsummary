@@ -113,7 +113,7 @@ describe("WorkspaceVideoPlayer", () => {
   it("keeps the native track selected in windowed mode and carries native CC changes through fullscreen", () => {
     const track = new EventTarget();
     track.mode = "disabled";
-    const tracks = new EventTarget();
+    const tracks = Object.assign(new EventTarget(), {length: 1, 0: track, [Symbol.iterator]: Array.prototype.values});
     Object.defineProperty(HTMLTrackElement.prototype, "track", { value: track, configurable: true });
     const tracksGetter = vi.spyOn(HTMLMediaElement.prototype, "textTracks", "get").mockReturnValue(tracks);
     const onSubtitlesEnabledChange = vi.fn();

@@ -54,6 +54,19 @@ import {
   toggleSeriesFolderCollapsed,
 } from "./seriesFolderGroups";
 import { sortVideos } from "./sortVideos";
+import { useWatchRevision, videoWatch } from "./watchProgress";
+
+function WatchBadge({stats}) {
+  if (!stats?.watched) return null;
+  return <>
+    <span className="absolute left-1 top-1 rounded bg-black/75 px-1 text-[10px] font-semibold tabular-nums text-white">
+      {stats.complete ? "已看完" : "已看 " + stats.percent + "%"}
+    </span>
+    <span className="absolute inset-x-0 bottom-0 h-[3px] bg-black/40">
+      <span className={stats.complete ? "block h-full bg-success" : "block h-full bg-accent"} style={{width: stats.percent + "%"}} />
+    </span>
+  </>;
+}
 import { WorkspaceProviderSelect } from "./shared/WorkspaceSettingsControls";
 
 const slideTransition = { type: "spring", stiffness: 350, damping: 25, mass: 0.8 };
@@ -811,6 +824,7 @@ export function WorkspaceLibraryPanel({
   const seriesKindLabel = isPlayground ? "单个视频" : isBilibiliInbox ? "B站导入" : isLinkedSeries ? "链接系列" : host.features?.sourcePaths === false ? "上传的视频" : "本地文件夹";
   const [filterText, setFilterText] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  useWatchRevision();
   const [videoSort, setVideoSortState] = useState(() => loadVideoSort(activeSeries?.id, preferenceStorage));
   const setVideoSort = (mode) => {
     setVideoSortState(mode);
@@ -1109,6 +1123,7 @@ export function WorkspaceLibraryPanel({
         )}
         <div className="relative h-[45px] w-[80px] shrink-0 overflow-hidden rounded-lg border border-line-soft">
           <WorkspaceCover url={video.coverUrl} seed={video.id} iconSize={15} className={!video.processed && (video.isLinked || video.status === "linked") ? "opacity-70 grayscale-[0.5]" : ""} />
+          <WatchBadge stats={videoWatch(preferenceStorage, activeSeries.id, video)} />
           {formatDuration(video.durationSeconds) ? (
             <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 text-[10px] font-semibold tabular-nums leading-4 text-white">{formatDuration(video.durationSeconds)}</span>
           ) : null}
