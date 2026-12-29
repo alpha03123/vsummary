@@ -734,6 +734,14 @@ export function WorkspaceSettingsPanel({
                 </div>
 
                 <WorkspaceSettingRow
+                  title="B 站下载画质"
+                  description="仅影响之后的下载。可选画质取决于视频和当前登录账号。"
+                >
+                  <WorkspaceSegmentedControl value={ui.bilibiliQuality}
+                    options={[{id:"480p",label:"480P"}, {id:"720p",label:"720P"}, {id:"1080p",label:"1080P"}, {id:"best",label:"最高可用"}]}
+                    onChange={value => onChangeSetting("bilibiliQuality",value)} />
+                </WorkspaceSettingRow>
+                <WorkspaceSettingRow
                   title="输出语言"
                   description="AI 生成内容使用的语言。已生成的内容需重新生成后才会改变。"
                 >

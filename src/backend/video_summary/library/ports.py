@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 from backend.video_summary.domain.models import ManualTranscriptInput
 from backend.video_summary.generation.ports import ProgressReporter
@@ -34,6 +34,8 @@ from backend.video_summary.library.models import (
 )
 from backend.core.citations import CitationReference
 from backend.video_summary.library.linked_models import LinkedSeries, LinkedVideo
+
+ImportProgress = Callable[[int, int, str], None]
 
 
 class VideoLibraryReader(Protocol):
@@ -248,10 +250,11 @@ class VideoImportStore(Protocol):
         title: str,
         source_paths: list[Path],
         storage_mode: str,
+        progress: ImportProgress | None = None,
     ) -> LibrarySeriesDTO:
         """从本机路径新建系列；媒体以指定存储方式写入工作区。"""
 
-    def import_local_playground_videos_from_paths(self, *, source_paths: list[Path]) -> list[LibraryVideoCardDTO]:
+    def import_local_playground_videos_from_paths(self, *, source_paths: list[Path], progress: ImportProgress | None = None) -> list[LibraryVideoCardDTO]:
         """从本机路径把媒体复制到沙盒演练系列。"""
 
     def import_local_series_videos_from_paths(
@@ -259,6 +262,7 @@ class VideoImportStore(Protocol):
         *,
         series_id: str,
         source_paths: list[Path],
+        progress: ImportProgress | None = None,
     ) -> list[LibraryVideoCardDTO]:
         """从本机路径追加媒体，并继承系列的存储方式。"""
 

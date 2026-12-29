@@ -36,6 +36,7 @@ export function WorkspaceImportModal({
   const [externalProvider, setExternalProvider] = useState("bilibili");
   const [url, setUrl] = useState("");
   const [seriesTitle, setSeriesTitle] = useState("");
+  const [localProgress, setLocalProgress] = useState(null);
   const [sourcePaths, setSourcePaths] = useState([]);
   const [storageMode, setStorageMode] = useState("hardlink");
   const [storageModeCustomized, setStorageModeCustomized] = useState(false);
@@ -278,14 +279,15 @@ export function WorkspaceImportModal({
     onClose();
   }
 
-  async function handleSelectLocalMedia() {
+  async function handleSelectLocalMedia(folder) {
     if (!onSelectLocalMedia) {
       return;
     }
     setStatus("selecting");
     setErrorMsg("");
     try {
-      const selection = await onSelectLocalMedia();
+      const selection = await onSelectLocalMedia(folder);
+      if (!selection.sourcePaths.length) { setStatus("idle"); return; }
       if (mountedRef.current) {
         setSourcePaths(selection.sourcePaths);
         setHardlinkAvailable(selection.hardlinkAvailable);
@@ -316,6 +318,7 @@ export function WorkspaceImportModal({
     setErrorMsg("");
     setPreview(null);
     setChaoxingImportProgress(null);
+    setLocalProgress(null);
 
     try {
       let result;
@@ -354,10 +357,10 @@ export function WorkspaceImportModal({
         const paths=await chooseVideos(sourcePaths.map(path=>({id:path,title:path.split(/[\\/]/).pop()})));
         if(!paths){setStatus('idle');return;}
         result = isSeriesCreation
-            ? await onImportLocalSeries(seriesTitle.trim(), paths, storageMode)
+            ? await onImportLocalSeries(seriesTitle.trim(), paths, storageMode, setLocalProgress)
             : isSeriesVideo
-              ? await onImportSeriesVideos(targetSeriesId, paths)
-              : await onImportLocalPlaygroundVideos(paths);
+              ? await onImportSeriesVideos(targetSeriesId, paths, setLocalProgress)
+              : await onImportLocalPlaygroundVideos(paths, setLocalProgress);
       }
       if(!result){setStatus('idle');return;}
       setPreview({
@@ -673,10 +676,12 @@ export function WorkspaceImportModal({
               <div>
                 <label className="mb-2 block text-xs font-bold tracking-wide text-subtle">
                   选择媒体文件
+                  <button type="button" disabled={status === "loading" || status === "selecting"}
+                    className="float-right font-semibold text-accent" onClick={() => handleSelectLocalMedia(true)}>选择文件夹（含子目录）</button>
                 </label>
                 <button
                   type="button"
-                  onClick={handleSelectLocalMedia}
+                  onClick={() => handleSelectLocalMedia(false)}
                   disabled={status === "loading" || status === "selecting"}
                   className="flex w-full flex-col gap-2 rounded-2xl border border-dashed border-line-strong bg-muted px-4 py-4 text-left transition hover:border-accent hover:bg-accent/5 disabled:cursor-not-allowed disabled:opacity-60"
                 >
@@ -691,6 +696,13 @@ export function WorkspaceImportModal({
               </div>
             ) : null}
 
+            {status === "loading" && localProgress && <div className="min-w-0 text-sm text-body" role="status">
+              <div className="flex items-center justify-between gap-3">
+                <span className="truncate">正在导入 {localProgress.filename}</span>
+                <span className="shrink-0 tabular-nums">已完成 {localProgress.done} / {localProgress.total}</span>
+              </div>
+              <progress className="mt-2 block h-2 w-full accent-accent" max={localProgress.total} value={localProgress.done}/>
+            </div>}
             {status === "success" && preview ? (
               <motion.div
                 initial={{ opacity: 0, y: 8 }}

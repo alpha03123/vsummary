@@ -1,4 +1,4 @@
-export function createLocalWorkspaceApi(coreApi){const {fetchJson,toProgressSnapshot,loadProviderUsage}=coreApi;
+export function createLocalWorkspaceApi(coreApi, transport){const {fetchJson,toProgressSnapshot,loadProviderUsage}=coreApi;
 
 
 async function loadApplicationUpdateStatus() {
@@ -95,6 +95,7 @@ async function updateWorkspaceSettings(settings) {
       auto_generate_artifacts: settings.autoGenerateArtifacts,
       chaoxing_request_delay_seconds: settings.chaoxingRequestDelaySeconds,
       chaoxing_init_course_delay_seconds: settings.chaoxingInitCourseDelaySeconds,
+      bilibili_quality: settings.bilibiliQuality,
       output_language: settings.outputLanguage,
     }),
   });
@@ -150,16 +151,44 @@ const cancelFasterWhisperModelDownload = (provider, modelId) => fetchJson(`/api/
 const subscribeRagModelDownloadProgress = (modelKey, listener) => subscribeProgress(`/api/rag/models/${encodeURIComponent(modelKey)}/download/progress`, listener, "RAG 模型下载进度连接已中断");
 const subscribeFasterWhisperModelDownloadProgress = (provider, modelId, listener) => subscribeProgress(`/api/asr/${encodeURIComponent(provider)}/models/${encodeURIComponent(modelId)}/download/progress`, listener, "模型下载进度连接已中断");
 
-async function selectLocalMedia() {
-  const payload = await fetchJson("/api/import/local/select", { method: "POST" });
+async function selectLocalMedia(folder) {
+  const payload = await fetchJson(folder ? "/api/import/local/select?folder=true" : "/api/import/local/select", { method: "POST" });
   return { sourcePaths: Array.isArray(payload.source_paths) ? payload.source_paths.filter((path) => typeof path === "string" && path) : [], hardlinkAvailable: payload.hardlink_available !== false };
 }
 
 const relinkExternalVideo = (seriesId, videoId) => fetchJson(`/api/videos/${encodeURIComponent(seriesId)}/${encodeURIComponent(videoId)}/relink`, { method: "POST" });
 const relinkSeriesFromFolder = (seriesId, videoId = null) => fetchJson(`/api/series/${encodeURIComponent(seriesId)}/relink-folder${videoId ? `?video_id=${encodeURIComponent(videoId)}` : ""}`, { method: "POST" });
-const importLocalSeries = (seriesTitle, sourcePaths, storageMode) => fetchJson("/api/import/local/series/from-paths", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ series_title: seriesTitle, source_paths: sourcePaths, storage_mode: storageMode }) });
-const importLocalPlaygroundVideos = (sourcePaths) => fetchJson("/api/import/local/playground/from-paths", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source_paths: sourcePaths }) });
-const importLocalSeriesVideos = (seriesId, sourcePaths) => fetchJson(`/api/import/local/series/${encodeURIComponent(seriesId)}/from-paths`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source_paths: sourcePaths }) });
+async function importPaths(path, payload, onProgress) {
+  const response = await transport.fetch(path + "?stream=true", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new Error((await response.json()).detail || "导入失败");
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) throw new Error("导入连接中断，请核对已导入的文件。");
+      const lines = (pending + value).split("\n");
+      pending = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if ("error" in event) throw new Error(event.error);
+        if ("result" in event) return event.result;
+        onProgress(event);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+const importLocalSeries = (seriesTitle, sourcePaths, storageMode, progress) =>
+  importPaths("/api/import/local/series/from-paths", {series_title: seriesTitle, source_paths: sourcePaths, storage_mode: storageMode}, progress);
+const importLocalPlaygroundVideos = (sourcePaths, progress) =>
+  importPaths("/api/import/local/playground/from-paths", {source_paths: sourcePaths}, progress);
+const importLocalSeriesVideos = (seriesId, sourcePaths, progress) =>
+  importPaths(`/api/import/local/series/${encodeURIComponent(seriesId)}/from-paths`, {source_paths: sourcePaths}, progress);
 
 async function initExternalCookie(provider, options = {}) {
   const payload = await fetchJson(`/api/linked/${encodeURIComponent(provider)}/cookie/init`, { method: "POST", signal: options.signal });
@@ -182,7 +211,7 @@ async function importChaoxingCourse(courseKey) {
 const cancelChaoxingImport = (jobId) => fetchJson(`/api/linked/chaoxing/import/course/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
 
 function toWorkspaceSettings(payload) {
-  return { theme: payload.theme, showTakeaways: payload.show_takeaways, transcriptEnhancementEnabled: payload.transcript_enhancement_enabled, asrProvider: payload.asr_provider, asrModelQuality: payload.asr_model_quality, transcriptionMode: payload.transcription_mode, asrCloudModel: payload.asr_cloud_model, asrBaseUrl: payload.asr_base_url, hasAsrApiKey: payload.has_asr_api_key, asrApiKeyMasked: payload.asr_api_key_masked, asrApiKey: "", ragEmbeddingDevice: payload.rag_embedding_device, ragMaxHits: payload.rag_max_hits, ragRerankEnabled: payload.rag_rerank_enabled, webSearchEnabled: payload.web_search_enabled, windowTokens: payload.window_tokens, answerDetailLevel: payload.answer_detail_level, reasoningEffort: payload.reasoning_effort, talkCustomPrompt: payload.talk_custom_prompt, videoGenerationConcurrency: payload.video_generation_concurrency, chapterVisualMode: payload.chapter_visual_mode, maxVisualInputImages: payload.max_visual_input_images, noteVisualMode: payload.note_visual_mode, aiSummaryMultimodalEnabled: payload.ai_summary_multimodal_enabled === true, mindmapVisualInput: payload.mindmap_visual_input, cardsVisualInput: payload.cards_visual_input, noteMaxImages: payload.note_max_images, autoGenerateArtifacts: Array.isArray(payload.auto_generate_artifacts) ? payload.auto_generate_artifacts : [], chaoxingRequestDelaySeconds: payload.chaoxing_request_delay_seconds, chaoxingInitCourseDelaySeconds: payload.chaoxing_init_course_delay_seconds, outputLanguage: payload.output_language ?? "auto", runtimeCapabilities: payload.runtime_capabilities };
+  return { theme: payload.theme, showTakeaways: payload.show_takeaways, transcriptEnhancementEnabled: payload.transcript_enhancement_enabled, asrProvider: payload.asr_provider, asrModelQuality: payload.asr_model_quality, transcriptionMode: payload.transcription_mode, asrCloudModel: payload.asr_cloud_model, asrBaseUrl: payload.asr_base_url, hasAsrApiKey: payload.has_asr_api_key, asrApiKeyMasked: payload.asr_api_key_masked, asrApiKey: "", ragEmbeddingDevice: payload.rag_embedding_device, ragMaxHits: payload.rag_max_hits, ragRerankEnabled: payload.rag_rerank_enabled, webSearchEnabled: payload.web_search_enabled, windowTokens: payload.window_tokens, answerDetailLevel: payload.answer_detail_level, reasoningEffort: payload.reasoning_effort, talkCustomPrompt: payload.talk_custom_prompt, videoGenerationConcurrency: payload.video_generation_concurrency, chapterVisualMode: payload.chapter_visual_mode, maxVisualInputImages: payload.max_visual_input_images, noteVisualMode: payload.note_visual_mode, aiSummaryMultimodalEnabled: payload.ai_summary_multimodal_enabled === true, mindmapVisualInput: payload.mindmap_visual_input, cardsVisualInput: payload.cards_visual_input, noteMaxImages: payload.note_max_images, autoGenerateArtifacts: Array.isArray(payload.auto_generate_artifacts) ? payload.auto_generate_artifacts : [], chaoxingRequestDelaySeconds: payload.chaoxing_request_delay_seconds, chaoxingInitCourseDelaySeconds: payload.chaoxing_init_course_delay_seconds, bilibiliQuality: payload.bilibili_quality, outputLanguage: payload.output_language ?? "auto", runtimeCapabilities: payload.runtime_capabilities };
 }
 
 function toDurableModelJob(payload) {

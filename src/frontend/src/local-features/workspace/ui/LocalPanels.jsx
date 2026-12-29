@@ -73,7 +73,7 @@ export function LocalImportPanel({page, request: importModalState, onClose}){con
           onLoadChaoxingCourses={actions.loadChaoxingCourses}
           onImportChaoxingCourse={actions.importChaoxingCourse}
            onSelectLocalMedia={actions.selectLocalMedia}
-           onImportLocalSeries={async (seriesTitle, sourcePaths, storageMode) => actions.importLocalSeries(seriesTitle, sourcePaths, storageMode)}
-           onImportSeriesVideos={async (seriesId, sourcePaths) => actions.importSeriesVideos(seriesId, sourcePaths)}
-           onImportLocalPlaygroundVideos={async (sourcePaths) => actions.importLocalPlaygroundVideos(sourcePaths)}
+           onImportLocalSeries={actions.importLocalSeries}
+           onImportSeriesVideos={actions.importSeriesVideos}
+           onImportLocalPlaygroundVideos={actions.importLocalPlaygroundVideos}
         />);}

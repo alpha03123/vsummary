@@ -170,6 +170,7 @@ export function normalizeUiSettings(value) {
     autoGenerateArtifacts,
     chaoxingRequestDelaySeconds: normalizeNonNegativeNumber(record.chaoxingRequestDelaySeconds, 0.2),
     chaoxingInitCourseDelaySeconds: normalizeNonNegativeNumber(record.chaoxingInitCourseDelaySeconds, 0.3),
+    bilibiliQuality: record.bilibiliQuality ?? "720p",
     outputLanguage: ["auto", "zh", "en"].includes(record.outputLanguage) ? record.outputLanguage : "auto",
   };
 }

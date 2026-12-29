@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, Mock
 
 from backend.video_summary.infrastructure.persistence.file_blob_store import FileBlobStore
 from backend.video_summary.infrastructure.persistence.models import MediaObject
+from backend.video_summary.library.models import VideoSourceDTO
 from backend.video_summary.infrastructure.persistence.sql_video_workspace import SqlVideoWorkspace
 
 
@@ -69,7 +70,7 @@ class SqlWorkspaceStorageModeTests(unittest.TestCase):
             blob_path = root / "blobs" / "objects" / "media" / "video-1" / "source.mp4"
             self.assertTrue(source_path.samefile(blob_path))
 
-    def test_hardlink_import_creates_a_separate_browser_preview_when_needed(self) -> None:
+    def test_hardlink_import_defers_separate_preview_until_first_playback(self) -> None:
         with TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             source_path = root / "lesson.mp4"
@@ -87,6 +88,16 @@ class SqlWorkspaceStorageModeTests(unittest.TestCase):
 
             source_blob = root / "blobs" / "objects" / "media" / "video-1" / "source.mp4"
             preview_blob = root / "blobs" / "objects" / "artifacts" / "video-1" / "browser_preview" / "preview.mp4"
+            self.assertTrue(source_path.samefile(source_blob))
+            self.assertEqual(source_path.read_bytes(), b"original video")
+            self.assertFalse(preview_blob.exists())
+            media_processor.ensure_browser_playable_mp4.assert_not_called()
+            workspace.get_video_source = Mock(return_value=VideoSourceDTO(
+                "series-1", "video-1", "lesson", source_blob.name, source_blob, root, False,
+            ))
+            workspace._materialize_browser_preview = Mock(return_value=None)
+            preview = workspace.get_video_preview_source("series-1", "video-1")
+            self.assertEqual(preview.source_path, preview_blob)
             self.assertTrue(source_path.samefile(source_blob))
             self.assertEqual(source_path.read_bytes(), b"original video")
             self.assertEqual(preview_blob.read_bytes(), b"optimized preview")

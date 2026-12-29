@@ -37,6 +37,7 @@ export const defaultLocalUiSettings = {
   autoGenerateArtifacts: [],
   chaoxingRequestDelaySeconds: 0.2,
   chaoxingInitCourseDelaySeconds: 0.3,
+  bilibiliQuality: "720p",
   outputLanguage: "auto",
 };
 export const resetLocalUiSettings=()=>({...defaultLocalUiSettings});

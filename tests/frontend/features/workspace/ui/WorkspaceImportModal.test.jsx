@@ -22,7 +22,7 @@ describe("WorkspaceImportModal", () => {
     fireEvent.change(screen.getByRole('textbox',{name:'搜索待导入视频'}),{target:{value:'two'}});
     expect(screen.getAllByRole('checkbox')).toHaveLength(1);
     fireEvent.click(screen.getByRole('button',{name:'导入所选视频'}));
-    await waitFor(()=>expect(commit).toHaveBeenCalledWith('Selected',[paths[1]],'hardlink'));
+    await waitFor(()=>expect(commit).toHaveBeenCalledWith('Selected',[paths[1]],'hardlink',expect.any(Function)));
   });
   it("defaults to an external reference for media outside the Blob storage disk", async () => {
     const onSelectLocalMedia = vi.fn().mockResolvedValue({
@@ -46,7 +46,7 @@ describe("WorkspaceImportModal", () => {
     await screen.findByText("lesson.mp4");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "导入" })));
 
-    await waitFor(() => expect(onImportLocalSeries).toHaveBeenCalledWith("课程", ["\\\\nas\\videos\\lesson.mp4"], "external_reference"));
+    await waitFor(() => expect(onImportLocalSeries).toHaveBeenCalledWith("课程", ["\\\\nas\\videos\\lesson.mp4"], "external_reference", expect.any(Function)));
   });
 
   it("defaults to a hard link for media on the workspace disk", async () => {
@@ -71,6 +71,6 @@ describe("WorkspaceImportModal", () => {
     await screen.findByText("lesson.mp4");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "导入" })));
 
-    await waitFor(() => expect(onImportLocalSeries).toHaveBeenCalledWith("课程", ["C:\\videos\\lesson.mp4"], "hardlink"));
+    await waitFor(() => expect(onImportLocalSeries).toHaveBeenCalledWith("课程", ["C:\\videos\\lesson.mp4"], "hardlink", expect.any(Function)));
   });
 });

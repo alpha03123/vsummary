@@ -12,8 +12,9 @@ import {LocalSetupBanner} from './ui/LocalSetupBanner';
 import {ExampleCards} from '../examples/ExampleCards';
 
 export function createLocalHost() {
-  const coreApi=createWorkspaceApi(createBrowserTransport());
-  const api=createLocalWorkspaceApi(coreApi);
+  const transport=createBrowserTransport();
+  const coreApi=createWorkspaceApi(transport);
+  const api=createLocalWorkspaceApi(coreApi, transport);
   return {
     api:coreApi,
     features:{seriesDigest:true,noteFrames:true},

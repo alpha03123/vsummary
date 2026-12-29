@@ -69,7 +69,7 @@ def select_local_media_directory(*, initial_directory: Path | None = None) -> st
         root.attributes("-topmost", True)
         try:
             selected_dir = filedialog.askdirectory(
-                title="选择媒体所在文件夹（按文件名自动匹配）",
+                title="选择媒体文件夹",
                 parent=root,
                 **({"initialdir": str(resolved_initial)} if resolved_initial is not None else {}),
             )

@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Lock
 from typing import Protocol
@@ -148,6 +148,7 @@ class WorkspaceSettings:
     web_search_enabled: bool
     chaoxing_request_delay_seconds: float
     chaoxing_init_course_delay_seconds: float
+    bilibili_quality: str = "720p"
     output_language: str = "auto"
 
 
@@ -193,6 +194,7 @@ class SettingsServicePort(Protocol):
         talk_custom_prompt: str = "",
         chaoxing_request_delay_seconds: float = 0.2,
         chaoxing_init_course_delay_seconds: float = 0.3,
+        bilibili_quality: str | None = None,
         output_language: str | None = None,
     ) -> WorkspaceSettings:
         """校验并把新的工作区配置落盘到 `settings.toml`。"""
@@ -338,6 +340,7 @@ class SettingsService:
             web_search_enabled=settings.web_search.enabled,
             chaoxing_request_delay_seconds=settings.external_import.chaoxing.request_delay_seconds,
             chaoxing_init_course_delay_seconds=settings.external_import.chaoxing.init_course_delay_seconds,
+            bilibili_quality=settings.generation.bilibili_quality,
             output_language=settings.generation.output_language,
         )
 
@@ -372,6 +375,7 @@ class SettingsService:
         talk_custom_prompt: str = "",
         chaoxing_request_delay_seconds: float = 0.2,
         chaoxing_init_course_delay_seconds: float = 0.3,
+        bilibili_quality: str | None = None,
         output_language: str | None = None,
     ) -> WorkspaceSettings:
         """校验并把工作区可调配置落盘到 `settings.toml`。
@@ -518,6 +522,8 @@ class SettingsService:
                 note_image_min_gap_seconds=current_settings.generation.note_image_min_gap_seconds,
             )
             next_settings = replace_auto_generate_artifacts(next_settings, list(auto_generate_artifacts))
+            if bilibili_quality is not None:
+                next_settings = replace(next_settings, generation=replace(next_settings.generation, bilibili_quality=bilibili_quality))
             if output_language is not None:
                 next_settings = replace_output_language(next_settings, output_language)
             next_settings = replace_web_search_enabled(next_settings, web_search_enabled)
@@ -577,6 +583,7 @@ class SettingsService:
             web_search_enabled=next_settings.web_search.enabled,
             chaoxing_request_delay_seconds=next_settings.external_import.chaoxing.request_delay_seconds,
             chaoxing_init_course_delay_seconds=next_settings.external_import.chaoxing.init_course_delay_seconds,
+            bilibili_quality=next_settings.generation.bilibili_quality,
             output_language=next_settings.generation.output_language,
         )
 

@@ -509,7 +509,10 @@ def build_workspace_services(
     chaoxing_importer = ChaoxingCourseImporter(client=chaoxing_client)
     durable_linked_downloader = ProviderLinkedVideoDownloader(
         download_root=container.state_root / "data" / "downloads",
-        bilibili_downloader=BilibiliDownloader(request_pacer=request_pacers["bilibili"]),
+        bilibili_downloader=BilibiliDownloader(
+            request_pacer=request_pacers["bilibili"],
+            quality=lambda: load_settings(config_path, root_dir).generation.bilibili_quality,
+        ),
         platform_downloaders=platform_downloaders,
         chaoxing_client=chaoxing_client,
         overrides=container.linked_video_downloaders,

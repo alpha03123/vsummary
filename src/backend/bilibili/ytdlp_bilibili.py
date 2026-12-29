@@ -213,10 +213,11 @@ class BilibiliDownloader:
     _PROGRESS_RE = re.compile(r"\[download\]\s+([\d.]+)%")
 
     def __init__(self, *, request_pacer: RequestPacer | None = None, cookie: str | None = None,
-        max_height: int | None = None):
+        max_height: int | None = None, quality: Callable[[], str] | None = None):
         self._request_pacer = request_pacer
         self._cookie = cookie
         self._formats = _BILIBILI_DOWNLOAD_FORMATS if max_height is None else _capped_download_formats(max_height)
+        self._quality = quality if max_height is None else None
 
     def download(self, bvid: str, page: int, dest_dir: Path, reporter: ProgressReporter) -> Path:
         """同步下载单个 Bilibili 视频到指定目录。
@@ -262,7 +263,14 @@ class BilibiliDownloader:
     def _download_formats(self, dest_dir: Path, stem: str, url: str, output_template: str,
         headers: dict[str, str], cookie_file: Path | None, reporter: ProgressReporter) -> Path:
         failures: list[str] = []
-        for index, (format_label, format_selector) in enumerate(self._formats):
+        formats = self._formats
+        if self._quality:
+            choice = self._quality()
+            if choice == "best":
+                formats = (("最高可用", "bv*+ba/b"),)
+            elif choice != "720p":
+                formats = _capped_download_formats({"480p": 480, "1080p": 1080}[choice])
+        for index, (format_label, format_selector) in enumerate(formats):
             reporter.raise_if_cancelled()
             if self._request_pacer:
                 self._request_pacer.wait(reporter.raise_if_cancelled)
@@ -285,7 +293,7 @@ class BilibiliDownloader:
                 if not is_format_unavailable(exc):
                     raise
                 failures.append(f"{format_label}: {exc}")
-                if index == len(self._formats) - 1:
+                if index == len(formats) - 1:
                     raise RuntimeError("所有清晰度下载失败：\n" + "\n\n".join(failures)) from exc
                 reporter.update("download", None, f"{format_label} 下载失败，尝试降级")
                 continue

@@ -3,9 +3,9 @@ export function createLocalImportActions({ state, dispatch, api, coreApi, conten
   const { subscribeDurableJobProgress } = coreApi;
   const { reloadWorkspaceLibrary } = contentActions;
 
-  async function onSelectLocalMedia() {
+  async function onSelectLocalMedia(folder) {
     try {
-      return await localWorkspaceApi.selectLocalMedia();
+      return await localWorkspaceApi.selectLocalMedia(folder);
     } catch (error) {
       dispatch({ type: "load_failed", message: error instanceof Error ? error.message : "选择本机媒体失败" });
       throw error;
@@ -31,9 +31,9 @@ export function createLocalImportActions({ state, dispatch, api, coreApi, conten
     }
   }
 
-  async function onImportLocalSeries(seriesTitle, sourcePaths, storageMode) {
+  async function onImportLocalSeries(seriesTitle, sourcePaths, storageMode, progress) {
     try {
-      const rawSeries = await localWorkspaceApi.importLocalSeries(seriesTitle, sourcePaths, storageMode);
+      const rawSeries = await localWorkspaceApi.importLocalSeries(seriesTitle, sourcePaths, storageMode, progress);
       await reloadWorkspaceLibrary();
       return rawSeries;
     } catch (error) {
@@ -137,9 +137,9 @@ export function createLocalImportActions({ state, dispatch, api, coreApi, conten
     }
   }
 
-  async function onImportLocalPlaygroundVideos(sourcePaths) {
+  async function onImportLocalPlaygroundVideos(sourcePaths, progress) {
     try {
-      const rawVideos = await localWorkspaceApi.importLocalPlaygroundVideos(sourcePaths);
+      const rawVideos = await localWorkspaceApi.importLocalPlaygroundVideos(sourcePaths, progress);
       await reloadWorkspaceLibrary();
       return rawVideos;
     } catch (error) {
@@ -148,9 +148,9 @@ export function createLocalImportActions({ state, dispatch, api, coreApi, conten
     }
   }
 
-  async function onImportSeriesVideos(seriesId, sourcePaths) {
+  async function onImportSeriesVideos(seriesId, sourcePaths, progress) {
     try {
-      const rawVideos = await localWorkspaceApi.importLocalSeriesVideos(seriesId, sourcePaths);
+      const rawVideos = await localWorkspaceApi.importLocalSeriesVideos(seriesId, sourcePaths, progress);
       await reloadWorkspaceLibrary();
       return rawVideos;
     } catch (error) {

@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from backend.video_summary.library.models import LibrarySeriesDTO, LibraryVideoCardDTO
-from backend.video_summary.library.ports import VideoImportStore
+from backend.video_summary.library.ports import ImportProgress, VideoImportStore
 
 
 class ImportMediaSeries:
@@ -29,11 +29,12 @@ class ImportMediaSeries:
         title: str,
         source_paths: list[Path],
         storage_mode: str,
+        progress: ImportProgress | None = None,
     ) -> LibrarySeriesDTO:
         """从本机绝对路径创建系列。"""
         return self._workspace.import_local_series_from_paths(
             title=title,
-            source_paths=source_paths,
+            source_paths=source_paths, progress=progress,
             storage_mode=storage_mode,
         )
 
@@ -49,9 +50,9 @@ class ImportPlaygroundMedia:
         """通过 `VideoImportStore` 端口注入具体实现，便于替换。"""
         self._workspace = workspace
 
-    def run_from_paths(self, *, source_paths: list[Path]) -> list[LibraryVideoCardDTO]:
+    def run_from_paths(self, *, source_paths: list[Path], progress: ImportProgress | None = None) -> list[LibraryVideoCardDTO]:
         """从本机绝对路径向沙盒追加媒体。"""
-        return self._workspace.import_local_playground_videos_from_paths(source_paths=source_paths)
+        return self._workspace.import_local_playground_videos_from_paths(source_paths=source_paths, progress=progress)
 
 
 class ImportSeriesMedia:
@@ -65,9 +66,9 @@ class ImportSeriesMedia:
         """通过 `VideoImportStore` 端口注入具体实现，便于替换。"""
         self._workspace = workspace
 
-    def run_from_paths(self, *, series_id: str, source_paths: list[Path]) -> list[LibraryVideoCardDTO]:
+    def run_from_paths(self, *, series_id: str, source_paths: list[Path], progress: ImportProgress | None = None) -> list[LibraryVideoCardDTO]:
         """从本机绝对路径向系列追加媒体。"""
         return self._workspace.import_local_series_videos_from_paths(
             series_id=series_id,
-            source_paths=source_paths,
+            source_paths=source_paths, progress=progress,
         )

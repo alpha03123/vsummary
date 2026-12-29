@@ -42,6 +42,7 @@ from backend.video_summary.library.models import (
     VideoAiSummaryDTO, VideoAiSummaryVisualEvidenceDTO, VideoNotesDTO, VideoSourceDTO, VideoSummaryDTO, VideoTranscriptDTO, VideoWorkspaceToolsDTO, WorkspaceDTO, WorkspaceToolDTO,
 )
 from backend.video_summary.library.linked_models import LinkedSeries, LinkedVideo
+from backend.video_summary.library.ports import ImportProgress
 from backend.video_summary.library.constants import (
     AUDIO_SUFFIXES,
     BILIBILI_INBOX_SOURCE_KIND,
@@ -981,7 +982,7 @@ class SqlVideoWorkspace:
         ready = lambda value: "ready" if value else "pending"
         return VideoWorkspaceToolsDTO(series_id=series_id, video_id=video_id, overview=WorkspaceToolDTO(id="overview", title="AI整理逐字稿", available=True, generated=summary is not None, status=ready(summary)), ai_summary=WorkspaceToolDTO(id="ai-summary", title="AI概括", available=True, generated=ai_summary is not None, status=ready(ai_summary)), knowledge_cards=WorkspaceToolDTO(id="knowledge-cards", title="知识卡片", available=summary is not None, generated=bool(cards and cards.cards), status="ready" if cards and cards.cards else ("available" if summary else "blocked")), mindmap=WorkspaceToolDTO(id="mindmap", title="思维导图", available=summary is not None, generated=mindmap is not None, status="ready" if mindmap else ("available" if summary else "blocked")), notes=WorkspaceToolDTO(id="notes", title="笔记", available=True, generated=bool(self.get_video_notes(series_id, video_id).notes), status="ready"), preview=WorkspaceToolDTO(id="preview", title="视频预览", available=has_media, generated=has_media, status="ready" if has_media else "unavailable", preview_url=f"/api/videos/{series_id}/{video_id}/preview" if has_media else None, subtitle_url=f"/api/videos/{series_id}/{video_id}/subtitles.vtt" if transcript is not None else None), ai_todo="继续生成可用内容。", study_plan=WorkspaceToolDTO(id="study-plan", title="学习计划", available=summary is not None, generated=study_plan is not None, status="ready" if study_plan else ("available" if summary else "blocked")), courseware=WorkspaceToolDTO(id="courseware", title="视频课件", available=courseware_available, generated=has_courseware, status=courseware_status))
 
-    def import_local_series_from_paths(self, *, title: str, source_paths: list[Path], storage_mode: str = "copy") -> LibrarySeriesDTO:
+    def import_local_series_from_paths(self, *, title: str, source_paths: list[Path], storage_mode: str = "copy", progress: ImportProgress | None = None) -> LibrarySeriesDTO:
         workspace_id = self._workspace_id
         if not title.strip() or not source_paths:
             raise ValueError("A workspace, non-empty title, and media files are required.")
@@ -992,18 +993,18 @@ class SqlVideoWorkspace:
             source_kind="local",
             storage_mode=storage_mode,
         )
-        self._import_paths(series_id, source_paths, storage_mode=storage_mode)
+        self._import_paths(series_id, source_paths, storage_mode=storage_mode, progress=progress)
         return next(item for item in self.list_series() if item.id == series_id)
 
     def can_hardlink(self, source_path: Path) -> bool:
         return self._blobs.can_hardlink(source_path)
 
-    def import_local_series_videos_from_paths(self, *, series_id: str, source_paths: list[Path]) -> list[LibraryVideoCardDTO]:
+    def import_local_series_videos_from_paths(self, *, series_id: str, source_paths: list[Path], progress: ImportProgress | None = None) -> list[LibraryVideoCardDTO]:
         with self._sessions() as session:
             storage_mode = session.execute(text("SELECT storage_mode FROM series WHERE id=:series AND workspace_id=:workspace AND deleted_at IS NULL"), {"series": series_id, "workspace": self._workspace_id}).scalar()
         if storage_mode is None:
             raise LookupError("Series does not exist.")
-        self._import_paths(series_id, source_paths, storage_mode=storage_mode)
+        self._import_paths(series_id, source_paths, storage_mode=storage_mode, progress=progress)
         return next(item.videos for item in self.list_series() if item.id == series_id)
 
     def ensure_playground_series(self) -> str:
@@ -1016,9 +1017,9 @@ class SqlVideoWorkspace:
             title=BILIBILI_INBOX_TITLE,
         )
 
-    def import_local_playground_videos_from_paths(self, *, source_paths: list[Path]) -> list[LibraryVideoCardDTO]:
+    def import_local_playground_videos_from_paths(self, *, source_paths: list[Path], progress: ImportProgress | None = None) -> list[LibraryVideoCardDTO]:
         return self.import_local_series_videos_from_paths(
-            series_id=self.ensure_playground_series(), source_paths=source_paths,
+            series_id=self.ensure_playground_series(), source_paths=source_paths, progress=progress,
         )
 
     def rename_series(self, series_id: str, title: str) -> bool:
@@ -1150,20 +1151,22 @@ class SqlVideoWorkspace:
             if storage_mode == "hardlink" and not self._blobs.can_hardlink(source_path):
                 raise ValueError(f"Hard links require source and Blob storage on the same volume: {source_path}")
 
-    def _import_paths(self, series_id: str, source_paths: list[Path], storage_mode: str = "copy") -> None:
+    def _import_paths(self, series_id: str, source_paths: list[Path], storage_mode: str = "copy", progress: ImportProgress | None = None) -> None:
         self._validate_import_paths(source_paths, storage_mode)
         with self._sessions() as session:
             exists = session.execute(text("SELECT 1 FROM series WHERE id=:series AND workspace_id=:workspace AND deleted_at IS NULL"), {"series": series_id, "workspace": self._workspace_id}).scalar()
         if exists is None:
             raise LookupError("Series does not exist.")
-        for source_path in source_paths:
+        for done, source_path in enumerate(source_paths):
+            if progress:
+                progress(done, len(source_paths), source_path.name)
             digest = _sha256_path(source_path)
             video_id = self._control.create_video(series_id=series_id, title=source_path.stem, source_kind="audio" if source_path.suffix.lower() in AUDIO_SUFFIXES else "video", external_source_id=digest)
             if storage_mode == "external_reference":
                 with self._sessions.begin() as session:
                     require_execution_lease(session, self._workspace_id)
                     session.add(ExternalMediaReference(video_id=video_id, source_path=str(source_path)))
-                self._prepare_browser_preview(video_id, source_path)
+                # Linked files get a private fast-start copy only on first preview.
                 continue
             reference = self._commit_media_source(
                 video_id, source_path, storage_mode=storage_mode,
@@ -1172,8 +1175,6 @@ class SqlVideoWorkspace:
             with self._sessions.begin() as session:
                 require_execution_lease(session, self._workspace_id)
                 session.add(MediaObject(id=new_ulid(), video_id=video_id, blob_key=reference.key, media_type=reference.content_type, byte_size=reference.byte_size, sha256=reference.sha256, state="ready"))
-            if storage_mode == "hardlink":
-                self._prepare_browser_preview(video_id, source_path)
 
     def _commit_media_source(self, video_id: str, source_path: Path, *, storage_mode: str, object_key: str) -> BlobReference:
         if storage_mode == "hardlink":

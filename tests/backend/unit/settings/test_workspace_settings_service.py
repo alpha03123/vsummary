@@ -134,6 +134,7 @@ class WorkspaceSettingsServiceTests(unittest.TestCase):
             self.assertEqual(current.answer_detail_level, "medium")
             self.assertEqual(current.reasoning_effort, "none")
             self.assertEqual(current.video_generation_concurrency, 1)
+            self.assertEqual(current.bilibili_quality, "720p")
             self.assertEqual(current.rag_max_hits, 5)
             self.assertTrue(current.rag_rerank_enabled)
             self.assertFalse(current.web_search_enabled)
@@ -151,12 +152,14 @@ class WorkspaceSettingsServiceTests(unittest.TestCase):
                 answer_detail_level="long",
                 reasoning_effort="high",
                 video_generation_concurrency=5,
+                bilibili_quality="1080p",
                 web_search_enabled=True,
                 chapter_visual_mode="multimodal",
                 max_visual_input_images=8,
             )
 
             self.assertEqual(updated.window_tokens, 222_222)
+            self.assertEqual(service.get_workspace_settings().bilibili_quality, "1080p")
             self.assertEqual(updated.answer_detail_level, "long")
             self.assertEqual(updated.reasoning_effort, "high")
             self.assertEqual(updated.video_generation_concurrency, 5)

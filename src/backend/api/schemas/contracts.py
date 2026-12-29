@@ -187,6 +187,7 @@ class WorkspaceSettingsResponse(BaseModel):
     web_search_enabled: bool
     chaoxing_request_delay_seconds: float = 0.2
     chaoxing_init_course_delay_seconds: float = 0.3
+    bilibili_quality: Literal["480p", "720p", "1080p", "best"] = "720p"
     output_language: Literal["auto", "zh", "en"] = "auto"
     runtime_capabilities: RuntimeCapabilitiesResponse
 
@@ -255,6 +256,7 @@ class UpdateWorkspaceSettingsRequest(BaseModel):
     chaoxing_request_delay_seconds: float = 0.2
     chaoxing_init_course_delay_seconds: float = 0.3
     # Omitted by older clients; `None` keeps the saved value.
+    bilibili_quality: Literal["480p", "720p", "1080p", "best"] | None = None
     output_language: Literal["auto", "zh", "en"] | None = None
 
 

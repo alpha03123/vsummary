@@ -360,6 +360,7 @@ class GenerationConcurrencySettings:
     auto_generate_artifacts: tuple[str, ...]
     summary_temperature: float = DEFAULT_SUMMARY_TEMPERATURE
     # Language of generated artifacts: `auto` (follow the video) / `zh` / `en`.
+    bilibili_quality: str = "720p"
     output_language: str = DEFAULT_OUTPUT_LANGUAGE
 
 
@@ -691,6 +692,10 @@ def load_settings(config_path: Path, root_dir: Path) -> AppSettings:
         ),
         auto_generate_artifacts=_normalize_auto_generate_artifacts(
             generation_payload.get("auto_generate_artifacts"),
+        ),
+        bilibili_quality=_normalize_choice(
+            generation_payload.get("bilibili_quality"), default="720p",
+            allowed={"480p", "720p", "1080p", "best"}, field_name="generation.bilibili_quality",
         ),
         output_language=_normalize_choice(
             generation_payload.get("output_language"),
@@ -1362,6 +1367,7 @@ def _render_settings_toml(settings: AppSettings) -> str:
         f"note_max_images = {settings.generation.note_max_images}",
         f"note_image_min_gap_seconds = {settings.generation.note_image_min_gap_seconds}",
         f"auto_generate_artifacts = {_toml_string_list(settings.generation.auto_generate_artifacts)}",
+        f'bilibili_quality = "{settings.generation.bilibili_quality}"',
         f'output_language = "{settings.generation.output_language}"',
         "",
         "[web_search]",
