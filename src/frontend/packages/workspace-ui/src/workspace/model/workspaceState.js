@@ -1,4 +1,4 @@
-export const defaultUiSettings={theme:'system',showTakeaways:true,transcriptEnhancementEnabled:true,webSearchEnabled:false,answerDetailLevel:'medium',talkCustomPrompt:'',mindmapVisualInput:'none',cardsVisualInput:'none',noteVisualMode:'off',chapterVisualMode:'screenshots',maxVisualInputImages:10};
+export const defaultUiSettings={theme:'system',showTakeaways:true,webSearchEnabled:false,answerDetailLevel:'medium',talkCustomPrompt:'',mindmapVisualInput:'none',cardsVisualInput:'none',noteVisualMode:'off',chapterVisualMode:'screenshots',maxVisualInputImages:10};
 
 const PROCESSING_MODE_STORAGE_KEY = "vsummary.processing-mode";
 

@@ -226,9 +226,7 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
     activeVideoGenerationKeys.add(taskKey);
     dispatch({ type: "generation_started", videoKey, seriesId, videoId });
 
-    const generationOptions = {
-        transcriptEnhancementEnabled: state.ui.transcriptEnhancementEnabled,
-    };
+    const generationOptions = {};
     if (processingMode === "transcript") {
       generationOptions.processingMode = processingMode;
     }
@@ -406,7 +404,6 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
     try {
       const submitted = await generateSeriesSummaries(seriesId, {
         videoIds: requestedVideoIds ? pendingVideos.map((video) => video.id) : undefined,
-        transcriptEnhancementEnabled: state.ui.transcriptEnhancementEnabled,
         runId,
         processingMode,
       });

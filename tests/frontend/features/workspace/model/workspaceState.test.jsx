@@ -3,6 +3,32 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSeriesGenerationTaskKey, buildVideoGenerationTaskKey, createInitialWorkspaceState, createWorkspaceLoadedState, getGenerationTaskForSelection, loadChatSessionIdsByScope, loadChatSessionListsByScope, removeChatSessionForScope, removeScopedValue, resolveChatSessionsForScope } from "@workspace/workspace/model/workspaceState";
 import { workspaceReducer } from "@workspace/workspace/model/workspaceReducer";
 import { createWorkspaceContentActionFactory } from "@workspace/workspace/model/workspaceContentActions";
+import { createWorkspaceApi } from "@workspace/workspace/model/workspaceApi";
+
+it("leaves proofreading to the backend on single and batch retries even with stale UI preferences", async () => {
+  const bodies = [];
+  const api = createWorkspaceApi({
+    async fetch(path, init) {
+      bodies.push(JSON.parse(init.body));
+      return { ok: true, json: async () => ({ job_id: "retry", status: "queued" }) };
+    },
+  });
+  const video = { id: "v1", processed: false, status: "failed" };
+  const state = {
+    ...createInitialWorkspaceState(),
+    selectedSeriesId: "s1", selectedVideoId: video.id,
+    library: { series: [{ id: "s1", videos: [video] }] },
+    ui: { transcriptEnhancementEnabled: true },
+  };
+  const actions = createWorkspaceContentActionFactory({
+    ...api, subscribeSeriesGenerationProgress: vi.fn(),
+  })({ state, selectedVideo: video, dispatch: vi.fn() });
+  await actions.onGenerateVideo();
+  await actions.onGenerateSeries({ videoIds: [video.id] });
+  expect(bodies).toHaveLength(2);
+  expect(bodies[1].video_ids).toEqual([video.id]);
+  for (const body of bodies) expect(body).not.toHaveProperty("transcript_enhancement_enabled");
+});
 
 const CHAT_SESSION_STORAGE_KEY = "video-include.chat-sessions";
 
