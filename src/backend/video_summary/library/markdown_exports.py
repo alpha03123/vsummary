@@ -62,6 +62,12 @@ def _flatten_text(value: object) -> str:
     return ""
 
 
+def _edit_timestamp(seconds: float) -> str:
+    whole, milliseconds = divmod(round(seconds * 1000), 1000)
+    stamp = format_timestamp(whole)
+    return f"{stamp}.{milliseconds:03d}" if milliseconds else stamp
+
+
 def render_transcript_markdown(payload: dict[str, Any]) -> str:
     """把转写制品渲染为带时间戳小节的 Markdown。
 
@@ -98,7 +104,7 @@ def render_transcript_markdown(payload: dict[str, Any]) -> str:
         start = _require_number(item.get("start_seconds"), f"segments[{index}].start_seconds")
         end = _require_number(item.get("end_seconds"), f"segments[{index}].end_seconds")
         text = _require_text(item.get("text"), f"segments[{index}].text")
-        lines.append(f"### {format_timestamp(start)} - {format_timestamp(end)}")
+        lines.append(f"### {_edit_timestamp(start)} - {_edit_timestamp(end)}")
         lines.append(text)
         lines.append("")
 
@@ -114,7 +120,7 @@ def parse_transcript_markdown(markdown: str) -> list[dict[str, object]]:
     if section is None:
         raise ValueError("缺少 '## 原文转写' 标题。")
     start = lines.index(section) + 1
-    header = re.compile(r"^### (?P<start>\d{2}:\d{2}(?::\d{2})?) - (?P<end>\d{2}:\d{2}(?::\d{2})?)$")
+    header = re.compile(r"^### (?P<start>\d{2}:\d{2}(?::\d{2})?(?:\.\d{1,3})?) - (?P<end>\d{2}:\d{2}(?::\d{2})?(?:\.\d{1,3})?)$")
     segments: list[dict[str, object]] = []
     index = start
     while index < len(lines):
@@ -136,12 +142,18 @@ def parse_transcript_markdown(markdown: str) -> list[dict[str, object]]:
         text = "\n".join(text_lines).strip()
         if not text:
             raise ValueError(f"时间段 {match.group('start')} - {match.group('end')} 的转写不能为空。")
-        segments.append({"start_seconds": _parse_timestamp(match.group("start")), "end_seconds": _parse_timestamp(match.group("end")), "text": text})
+        begin = _parse_timestamp(match.group("start"))
+        end = _parse_timestamp(match.group("end"))
+        if end < begin:
+            raise ValueError("转写结束时间不能早于开始时间。")
+        segments.append({"start_seconds": begin, "end_seconds": end, "text": text})
+    if not segments:
+        raise ValueError("转写至少需要一个有效时间段。")
     return segments
 
 
 def _parse_timestamp(value: str) -> float:
-    parts = [int(part) for part in value.split(":")]
+    parts = [float(part) for part in value.split(":")]
     if len(parts) == 2:
         return float(parts[0] * 60 + parts[1])
     return float(parts[0] * 3600 + parts[1] * 60 + parts[2])

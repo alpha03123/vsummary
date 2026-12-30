@@ -184,6 +184,25 @@ function reconcileDurableProgress(state, action) {
 }
 
 export function workspaceReducer(state, action) {
+  if (action.selection && (
+    action.selection.seriesId !== state.selectedSeriesId ||
+    action.selection.videoId !== state.selectedVideoId ||
+    action.selection.context !== state.selectedContextType ||
+    ("revision" in action.selection && action.selection.revision !== state.selectionRevision)
+  )) return state;
+  const next = reduceWorkspace(state, action);
+  if (next.selectedSeriesId === state.selectedSeriesId && next.selectedVideoId === state.selectedVideoId &&
+      next.selectedContextType === state.selectedContextType) return next;
+  return {
+    ...next,
+    selectionRevision: (state.selectionRevision ?? 0) + 1,
+    generatingMindmapKey: null, generatingSeriesMindmap: false, mindmapGenerationProgress: null,
+    knowledgeCardsGenerating: false, knowledgeCardsGenerationProgress: null, knowledgeCardsLoading: false,
+    generatingAiSummary: false, savingNote: false,
+  };
+}
+
+function reduceWorkspace(state, action) {
   switch (action.type) {
     case "processing_mode_changed":
       persistProcessingMode(action.mode, state.preferenceStorage);
@@ -482,6 +501,19 @@ export function workspaceReducer(state, action) {
         downloadingRagModelKey: resolveDownloadingKey(downloadingRagModelKeys),
       };
       }
+    case "note_save_failed":
+      return { ...state, savingNote: false, error: action.message };
+    case "content_refresh_failed":
+      return { ...state, error: action.message };
+    case "knowledge_cards_generation_failed":
+      return { ...state, knowledgeCardsLoading: false, knowledgeCardsGenerating: false,
+        knowledgeCardsGenerationProgress: null, error: action.message };
+    case "mindmap_generation_failed":
+      return { ...state, generatingMindmapKey: null, mindmapLoading: false,
+        mindmapGenerationProgress: null, error: action.message };
+    case "series_mindmap_generation_failed":
+      return { ...state, generatingSeriesMindmap: false, seriesMindmapLoading: false,
+        mindmapGenerationProgress: null, error: action.message };
     case "load_failed":
       return {
         ...state,
@@ -866,7 +898,7 @@ export function workspaceReducer(state, action) {
     case "ai_summary_generation_started":
       return { ...state, generatingAiSummary: true, error: "" };
     case "ai_summary_generation_failed":
-      return { ...state, generatingAiSummary: false, error: action.message };
+      return { ...state, generatingAiSummary: false, aiSummaryLoading: false, error: action.message };
     case "note_created":
       return {
         ...state,

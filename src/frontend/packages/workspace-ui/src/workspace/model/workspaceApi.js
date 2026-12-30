@@ -201,6 +201,7 @@ async function updateVideoNote(seriesId, videoId, noteId, note) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
+        expected_version: note.rowVersion,
         title: note.title,
         content: note.content,
       }),

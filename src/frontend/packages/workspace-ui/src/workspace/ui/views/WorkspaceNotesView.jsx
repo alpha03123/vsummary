@@ -145,7 +145,7 @@ export function WorkspaceNotesView({
   async function saveNote() {
     if (!canSave) return;
     const saved = isEditing
-      ? await onUpdateNote(selectedNoteId, { title, content })
+      ? await onUpdateNote(selectedNoteId, { title, content, rowVersion: draft.rowVersion })
       : await onCreateNote({ title, content, source: "manual" });
     if (!saved) return;
     setDraft(null);
@@ -158,7 +158,7 @@ export function WorkspaceNotesView({
   }
 
   function handleStartEdit() {
-    setDraft({ id: selectedNote.id, title: selectedNote.title, content: selectedNote.content });
+    setDraft({ id: selectedNote.id, rowVersion: selectedNote.rowVersion, title: selectedNote.title, content: selectedNote.content });
   }
 
   function handleCancelEdit() {

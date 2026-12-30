@@ -24,8 +24,6 @@ from tests._job_fixtures import job_snapshot
 
 class LinkedApiTests(unittest.TestCase):
     def test_bilibili_route_adds_first_video_to_empty_playground(self) -> None:
-        saved = []
-
         async def resolve_video(_info):
             return LinkedVideo(
                 source_id="BV1xx411c7mD",
@@ -42,7 +40,7 @@ class LinkedApiTests(unittest.TestCase):
             list_series=[LibrarySeriesDTO(id="created-playground", title="Playground", videos=[], kind="playground")],
             get_linked_series=None,
         )
-        workspace.save_linked_series.side_effect = saved.append
+        workspace.append_linked_video.return_value = True
         resolver = mock_service(LinkedVideoResolver)
         resolver.resolve_single_video.side_effect = resolve_video
         container = _build_container()
@@ -56,7 +54,9 @@ class LinkedApiTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(saved[0].series_id, "created-playground")
+        target, item = workspace.append_linked_video.call_args.args
+        self.assertEqual(target.series_id, "created-playground")
+        self.assertEqual(item.source_id, "BV1xx411c7mD")
 
     def test_create_agent_series_returns_empty_linked_series(self) -> None:
         container = _build_container()

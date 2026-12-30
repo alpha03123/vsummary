@@ -244,7 +244,7 @@ export function useWorkspaceController() {
     generatingAiSummary: state.generatingAiSummary,
     savingNote: state.savingNote,
     selectedContextType: state.selectedContextType,
-    onRefreshLibrary:library=>dispatch({type:"workspace_loaded",library}),
+    onRefreshLibrary: contentActions.reloadWorkspaceLibrary,
     onSelectSeries,
     onEnterLibraryHome,
     onSelectVideo,

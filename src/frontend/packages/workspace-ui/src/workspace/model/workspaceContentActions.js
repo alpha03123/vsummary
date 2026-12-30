@@ -5,6 +5,7 @@ export function createWorkspaceContentActionFactory(api){
 const {cancelSeriesSummaries,cancelDurableJob,cancelVideoDownload,cancelVideoSummary,createVideoNote,deleteSeries,deleteVideoNote,deleteVideoSource,renameSeries,renameVideoSource,generateSeriesMindmap,loadSeriesMindmap,generateVideoKnowledgeCards,generateVideoStudyPlan,generateSeriesStudyPlan,generateVideoCourseware,generateVideoAiSummary,generateVideoMindmap,generateSeriesSummaries,generateVideoSummary,processAgentVideo,restoreAutomaticTranscriptAndGenerateVideoSummary,loadWorkspaceLibrary,loadVideoSummary,loadVideoAiSummary,loadVideoNotes,loadVideoKnowledgeCards,loadVideoMindmap,loadVideoTools,loadVideoSummaryMarkdown,loadVideoTranscriptMarkdown,resolveLinkedSeries,resolveLinkedVideo,resolveBilibiliInboxVideo,startVideoDownload,subscribeDurableJobProgress,subscribeSeriesGenerationProgress,updateVideoNote,updateVideoAiSummary,updateVideoSummary,updateVideoTranscript,uploadSrtAndGenerateVideoSummary}=api;
 const activeSeriesCancellationRef = { current: null };
 const activeVideoGenerationKeys = new Set();
+const artifactRequests = new Map();
 let nextSeriesRunSequence = 0;
 
 function createSeriesRunId(seriesId) {
@@ -102,6 +103,52 @@ function buildSeriesCompletionDetail(result, skippedVideoErrors) {
 }
 
 function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
+  const selection = {
+    seriesId: state.selectedSeriesId, videoId: state.selectedVideoId,
+    context: state.selectedContextType, revision: state.selectionRevision,
+  };
+  const dispatchSelected = (action) => dispatch({ ...action, selection });
+
+  async function generateArtifact({ start, submit, progress, readResult, failure }) {
+    const { context, seriesId, videoId } = selection;
+    const key = JSON.stringify([context, seriesId, videoId, start.type]);
+    const request = Symbol();
+    artifactRequests.set(key, request);
+    const send = (action) => {
+      if (artifactRequests.get(key) === request) dispatch({ ...action, selection: { context, seriesId, videoId } });
+    };
+    const finish = () => {
+      if (artifactRequests.get(key) === request) artifactRequests.delete(key);
+    };
+    const fail = (message) => {
+      send({ type: failure, message });
+      finish();
+    };
+    send(start);
+    try {
+      const { jobId } = await submit();
+      const unsubscribe = subscribeDurableJobProgress(jobId, async (snapshot) => {
+        if (progress) send({ type: progress, snapshot });
+        if (!["completed", "failed", "cancelled"].includes(snapshot.status)) return;
+        unsubscribe();
+        if (snapshot.status !== "completed") {
+          fail(snapshot.error || snapshot.detail || "生成未完成");
+          return;
+        }
+        try {
+          if (artifactRequests.get(key) !== request) return;
+          const actions = await readResult();
+          for (const action of actions) send(action);
+          finish();
+        } catch (error) {
+          fail(error.message);
+        }
+      });
+    } catch (error) {
+      fail(error.message);
+    }
+  }
+
   async function reloadWorkspaceLibrary() {
     const library = await loadWorkspaceLibrary();
     dispatch({ type: "workspace_loaded", library });
@@ -125,36 +172,18 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
       return;
     }
 
-    dispatch({ type: "knowledge_cards_generation_started", startedAt: Date.now() / 1000 });
-    try {
-      const seriesId = state.selectedSeriesId;
-      const videoId = state.selectedVideoId;
-      const submitted = await generateVideoKnowledgeCards(seriesId, videoId);
-      const unsubscribe = subscribeDurableJobProgress(submitted.jobId, async (snapshot) => {
-        dispatch({ type: "knowledge_cards_generation_progress_updated", snapshot });
-        if (snapshot.status === "completed") {
-          unsubscribe();
-          const cards = await loadVideoKnowledgeCards(seriesId, videoId);
-          dispatch({
-            type: "knowledge_cards_loaded",
-            cards,
-            feedbackTone: "success",
-            feedbackMessage: Array.isArray(cards?.cards) && cards.cards.length
-              ? `已生成 ${cards.cards.length} 张知识卡片`
-              : "知识卡片已生成，但这次没有抽取出稳定卡片",
-          });
-        }
-        if (snapshot.status === "failed" || snapshot.status === "cancelled") {
-          unsubscribe();
-          dispatch({ type: "load_failed", message: snapshot.error || snapshot.detail || "知识卡片生成失败" });
-        }
-      });
-    } catch (error) {
-      dispatch({
-        type: "load_failed",
-        message: error instanceof Error ? error.message : "知识卡片生成失败",
-      });
-    }
+    const { seriesId, videoId } = selection;
+    return generateArtifact({
+      start: { type: "knowledge_cards_generation_started", startedAt: Date.now() / 1000 },
+      submit: () => generateVideoKnowledgeCards(seriesId, videoId),
+      progress: "knowledge_cards_generation_progress_updated",
+      failure: "knowledge_cards_generation_failed",
+      readResult: async () => {
+        const cards = await loadVideoKnowledgeCards(seriesId, videoId);
+        return [{ type: "knowledge_cards_loaded", cards, feedbackTone: "success",
+          feedbackMessage: cards?.cards?.length ? `已生成 ${cards.cards.length} 张知识卡片` : "知识卡片已生成，但这次没有抽取出稳定卡片" }];
+      },
+    });
   }
 
   // The study plan panel tracks its own job; these return the submitted job so it can.
@@ -169,7 +198,7 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
       if (snapshot.status === "completed") {
         unsubscribe();
         try {
-          dispatch({ type: "tools_loaded", tools: await loadVideoTools(seriesId, videoId) });
+          dispatchSelected({ type: "tools_loaded", tools: await loadVideoTools(seriesId, videoId) });
         } catch {
           // The tile status refreshes on the next selection; the plan itself is already shown.
         }
@@ -195,7 +224,7 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
       if (snapshot.status === "completed") {
         unsubscribe();
         try {
-          dispatch({ type: "tools_loaded", tools: await loadVideoTools(seriesId, videoId) });
+          dispatchSelected({ type: "tools_loaded", tools: await loadVideoTools(seriesId, videoId) });
         } catch {
           // The tile status refreshes on the next selection; the courseware itself is already shown.
         }
@@ -632,84 +661,42 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
     }
   }
 
-  async function onGenerateMindmap(maxDepth = null) {
-    if (!state.selectedSeriesId || !state.selectedVideoId) {
-      return;
-    }
-
-    const seriesId = state.selectedSeriesId;
-    const videoId = state.selectedVideoId;
-    const videoKey = buildVideoKey(seriesId, videoId);
-    dispatch({ type: "mindmap_generation_started", videoKey, startedAt: Date.now() / 1000 });
-
-    try {
-      const submitted = await generateVideoMindmap(seriesId, videoId, maxDepth);
-      const unsubscribe = subscribeDurableJobProgress(submitted.jobId, async (snapshot) => {
-        dispatch({ type: "mindmap_generation_progress_updated", snapshot });
-        if (snapshot.status === "completed") {
-          unsubscribe();
-          const mindmap = await loadVideoMindmap(seriesId, videoId);
-          dispatch({ type: "mindmap_generation_progress_cleared" });
-          dispatch({ type: "mindmap_generation_succeeded", mindmap });
-        }
-        if (snapshot.status === "failed" || snapshot.status === "cancelled") {
-          unsubscribe();
-          dispatch({ type: "mindmap_generation_progress_cleared" });
-          dispatch({ type: "load_failed", message: snapshot.error || snapshot.detail || "生成失败" });
-        }
-      });
-    } catch (error) {
-      dispatch({ type: "mindmap_generation_progress_cleared" });
-      dispatch({
-        type: "load_failed",
-        message: error instanceof Error ? error.message : "生成失败",
-      });
-    }
+  function generateMindmap(series, maxDepth) {
+    const { seriesId, videoId } = selection;
+    if (!seriesId || (!series && !videoId)) return;
+    return generateArtifact({
+      start: series
+        ? { type: "series_mindmap_generation_started", startedAt: Date.now() / 1000 }
+        : { type: "mindmap_generation_started", videoKey: buildVideoKey(seriesId, videoId), startedAt: Date.now() / 1000 },
+      submit: () => series ? generateSeriesMindmap(seriesId, maxDepth) : generateVideoMindmap(seriesId, videoId, maxDepth),
+      progress: "mindmap_generation_progress_updated",
+      failure: series ? "series_mindmap_generation_failed" : "mindmap_generation_failed",
+      readResult: async () => {
+        const mindmap = await (series ? loadSeriesMindmap(seriesId) : loadVideoMindmap(seriesId, videoId));
+        return [
+          { type: "mindmap_generation_progress_cleared" },
+          { type: series ? "series_mindmap_generation_succeeded" : "mindmap_generation_succeeded", mindmap },
+        ];
+      },
+    });
   }
 
-  async function onGenerateSeriesMindmap(maxDepth = null) {
-    if (!state.selectedSeriesId) return;
+  const onGenerateMindmap = (maxDepth = null) => generateMindmap(false, maxDepth);
+  const onGenerateSeriesMindmap = (maxDepth = null) => generateMindmap(true, maxDepth);
 
-    const seriesId = state.selectedSeriesId;
-    dispatch({ type: "series_mindmap_generation_started", startedAt: Date.now() / 1000 });
-
-    try {
-      const submitted = await generateSeriesMindmap(seriesId, maxDepth);
-      const unsubscribe = subscribeDurableJobProgress(submitted.jobId, async (snapshot) => {
-        dispatch({ type: "mindmap_generation_progress_updated", snapshot });
-        if (snapshot.status === "completed") {
-          unsubscribe();
-          const mindmap = await loadSeriesMindmap(seriesId);
-          dispatch({ type: "mindmap_generation_progress_cleared" });
-          dispatch({ type: "series_mindmap_generation_succeeded", mindmap });
-        }
-        if (snapshot.status === "failed" || snapshot.status === "cancelled") {
-          unsubscribe();
-          dispatch({ type: "mindmap_generation_progress_cleared" });
-          dispatch({ type: "load_failed", message: snapshot.error || snapshot.detail || "系列导图生成失败" });
-        }
-      });
-    } catch (error) {
-      dispatch({ type: "mindmap_generation_progress_cleared" });
-      dispatch({
-        type: "load_failed",
-        message: error instanceof Error ? error.message : "系列导图生成失败",
-      });
-    }
-  }
   async function onCreateNote(note) {
     if (!state.selectedSeriesId || !state.selectedVideoId || !selectedVideo) {
       return;
     }
 
-    dispatch({ type: "note_save_started" });
+    dispatchSelected({ type: "note_save_started" });
     try {
       const createdNote = await createVideoNote(state.selectedSeriesId, state.selectedVideoId, {
         title: note.title,
         content: note.content,
         source: note.source ?? "manual",
       });
-      dispatch({
+      dispatchSelected({
         type: "note_created",
         seriesId: state.selectedSeriesId,
         videoId: state.selectedVideoId,
@@ -718,8 +705,8 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
       });
       return createdNote;
     } catch (error) {
-      dispatch({
-        type: "load_failed",
+      dispatchSelected({
+        type: "note_save_failed",
         message: error instanceof Error ? error.message : "笔记保存失败",
       });
     }
@@ -727,43 +714,26 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
 
   async function onGenerateAiSummary(template = "general") {
     if (!state.selectedSeriesId || !state.selectedVideoId) return;
-    dispatch({ type: "ai_summary_generation_started" });
-    try {
-      const seriesId = state.selectedSeriesId;
-      const videoId = state.selectedVideoId;
-      const submitted = await generateVideoAiSummary(seriesId, videoId, template);
-      const unsubscribe = subscribeDurableJobProgress(submitted.jobId, async (snapshot) => {
-        if (snapshot.status === "completed") {
-          unsubscribe();
-          try {
-            const [summary, tools] = await Promise.all([loadVideoAiSummary(seriesId, videoId), loadVideoTools(seriesId, videoId)]);
-            dispatch({ type: "ai_summary_loaded", summary });
-            dispatch({ type: "tools_loaded", tools });
-          } catch (error) {
-            dispatch({
-              type: "ai_summary_generation_failed",
-              message: error instanceof Error ? error.message : "AI 概括加载失败",
-            });
-          }
-        }
-        if (snapshot.status === "failed" || snapshot.status === "cancelled") {
-          unsubscribe();
-          dispatch({ type: "ai_summary_generation_failed", message: snapshot.error || snapshot.detail || "AI 概括生成失败" });
-        }
-      });
-    } catch (error) {
-      dispatch({ type: "ai_summary_generation_failed", message: error instanceof Error ? error.message : "AI 概括生成失败" });
-    }
+    const { seriesId, videoId } = selection;
+    return generateArtifact({
+      start: { type: "ai_summary_generation_started" },
+      submit: () => generateVideoAiSummary(seriesId, videoId, template),
+      failure: "ai_summary_generation_failed",
+      readResult: async () => {
+        const [summary, tools] = await Promise.all([loadVideoAiSummary(seriesId, videoId), loadVideoTools(seriesId, videoId)]);
+        return [{ type: "ai_summary_loaded", summary }, { type: "tools_loaded", tools }];
+      },
+    });
   }
 
   async function onUpdateAiSummary(summary) {
     if (!state.selectedSeriesId || !state.selectedVideoId) return;
-    dispatch({ type: "ai_summary_loading_started" });
+    dispatchSelected({ type: "ai_summary_loading_started" });
     try {
       const updated = await updateVideoAiSummary(state.selectedSeriesId, state.selectedVideoId, summary);
-      dispatch({ type: "ai_summary_loaded", summary: updated });
+      dispatchSelected({ type: "ai_summary_loaded", summary: updated });
     } catch (error) {
-      dispatch({ type: "ai_summary_generation_failed", message: error instanceof Error ? error.message : "AI 概括更新失败" });
+      dispatchSelected({ type: "ai_summary_generation_failed", message: error instanceof Error ? error.message : "AI 概括更新失败" });
     }
   }
 
@@ -772,17 +742,18 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
       return;
     }
 
-    dispatch({ type: "note_save_started" });
+    dispatchSelected({ type: "note_save_started" });
     try {
       const updatedNote = await updateVideoNote(state.selectedSeriesId, state.selectedVideoId, noteId, {
+        rowVersion: note.rowVersion,
         title: note.title,
         content: note.content,
       });
-      dispatch({ type: "note_updated", note: updatedNote });
+      dispatchSelected({ type: "note_updated", note: updatedNote });
       return updatedNote;
     } catch (error) {
-      dispatch({
-        type: "load_failed",
+      dispatchSelected({
+        type: "note_save_failed",
         message: error instanceof Error ? error.message : "笔记更新失败",
       });
     }
@@ -793,13 +764,13 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
       return;
     }
 
-    dispatch({ type: "note_save_started" });
+    dispatchSelected({ type: "note_save_started" });
     try {
       await deleteVideoNote(state.selectedSeriesId, state.selectedVideoId, noteId);
-      dispatch({ type: "note_deleted", noteId });
+      dispatchSelected({ type: "note_deleted", noteId });
     } catch (error) {
-      dispatch({
-        type: "load_failed",
+      dispatchSelected({
+        type: "note_save_failed",
         message: error instanceof Error ? error.message : "笔记删除失败",
       });
     }
@@ -825,7 +796,7 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
     }
     const updated = await updateVideoSummary(state.selectedSeriesId, state.selectedVideoId, summary);
     await reloadWorkspaceLibrary();
-    dispatch({ type: "summary_loaded", summary: updated });
+    dispatchSelected({ type: "summary_loaded", summary: updated });
     return updated;
   }
 
@@ -836,7 +807,7 @@ function createWorkspaceContentActions({ state, dispatch, selectedVideo }) {
     await updateVideoTranscript(state.selectedSeriesId, state.selectedVideoId, markdown);
     const updatedSummary = await loadVideoSummary(state.selectedSeriesId, state.selectedVideoId);
     await reloadWorkspaceLibrary();
-    dispatch({ type: "summary_loaded", summary: updatedSummary });
+    dispatchSelected({ type: "summary_loaded", summary: updatedSummary });
     return updatedSummary;
   }
 

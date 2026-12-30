@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from backend.agent.session.models import AgentSessionSnapshot
 from backend.agent.memory.context import AgentContext
 from backend.agent.ports import AgentContextLoader, AgentSessionStore
 from backend.agent.schemas.action_plan import AgentActionPlan, AgentTurnResult, ScopeType
@@ -34,6 +35,7 @@ class GraphInputBundle:
     """
     context: AgentContext
     payload: AgentGraphState
+    snapshot: AgentSessionSnapshot | None
 
 
 class AgentGraphInputBuilder:
@@ -96,6 +98,7 @@ class AgentGraphInputBuilder:
             绑定了 `AgentContext` 与 `AgentGraphState` 的 `GraphInputBundle`。
         """
         context = context_override or self._context_loader.load(session_id)
+        snapshot = None
         memory_messages: list[dict[str, object]] = []
         if self._session_store is not None:
             snapshot = self._session_store.get_snapshot(session_id)
@@ -105,6 +108,7 @@ class AgentGraphInputBuilder:
                     for item in snapshot.messages
                 ]
         return GraphInputBundle(
+            snapshot=snapshot,
             context=context,
             payload={
                 "session_id": session_id,

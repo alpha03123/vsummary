@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from backend.api.di.container import ApiContainerDep
 from backend.api.dependencies import get_workspace_context
 from backend.core.context import WorkspaceContext
+from backend.core.errors import SessionVersionConflict
 from backend.core.chat_queue import ChatQueueFull
 from backend.api.adapters.chat_execution import ChatExecution
 from fastapi.responses import StreamingResponse
@@ -81,6 +82,8 @@ def agent_chat(request: AgentChatRequest, container: WorkspaceServicesDep, host:
                     execution.finish('succeeded')
             finally:
                 execution.finish('failed')
+    except SessionVersionConflict as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except Exception as error:
         LOGGER.exception("Agent chat failed")
         raise HTTPException(status_code=503, detail=_format_agent_error(error)) from error

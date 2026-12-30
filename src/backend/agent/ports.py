@@ -98,6 +98,7 @@ class AgentSessionStore(Protocol):
         memory_key: str,
         context: AgentContext,
         messages: list[AgentChatMessage],
+        expected_snapshot: AgentSessionSnapshot | None,
     ) -> None:
         """把一轮对话（含本轮问答与最新上下文）整体写入会话快照。"""
 

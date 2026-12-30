@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from datetime import datetime
 
+from backend.agent.session.models import AgentSessionSnapshot
 from backend.agent.schemas.chat_stream import ChatCompletionStreamChunk
 from backend.agent.schemas.stream_events import AgentStreamEvent
 from backend.agent_graph.evidence.inline_citations import filter_inline_citation_markers, resolve_inline_citations
@@ -62,6 +63,7 @@ class AgentGraphStreamOrchestrator:
         self,
         *,
         session_id: str,
+        snapshot: AgentSessionSnapshot | None,
         user_message: str,
         context,
         graph_input: dict[str, object],
@@ -107,6 +109,7 @@ class AgentGraphStreamOrchestrator:
                 yield from self._stream_deferred_answer_result(
                     result=result,
                     session_id=session_id,
+                    snapshot=snapshot,
                     user_message=user_message,
                     context=context,
                     stream_started_at=None,
@@ -120,6 +123,7 @@ class AgentGraphStreamOrchestrator:
             )
             self._session_recorder.persist_turn(
                 session_id=session_id,
+                snapshot=snapshot,
                 context=context,
                 user_message=user_message,
                 result=result,
@@ -234,6 +238,7 @@ class AgentGraphStreamOrchestrator:
             yield from self._stream_deferred_answer_result(
                 result=result,
                 session_id=session_id,
+                snapshot=snapshot,
                 user_message=user_message,
                 context=context,
                 stream_started_at=stream_started_at,
@@ -283,6 +288,7 @@ class AgentGraphStreamOrchestrator:
             )
         self._session_recorder.persist_turn(
             session_id=session_id,
+            snapshot=snapshot,
             context=context,
             user_message=user_message,
             result=result,
@@ -319,6 +325,7 @@ class AgentGraphStreamOrchestrator:
         *,
         result: dict[str, object],
         session_id: str,
+        snapshot: AgentSessionSnapshot | None,
         user_message: str,
         context,
         stream_started_at: datetime | None,
@@ -396,6 +403,7 @@ class AgentGraphStreamOrchestrator:
         )
         self._session_recorder.persist_turn(
             session_id=session_id,
+            snapshot=snapshot,
             context=context,
             user_message=user_message,
             result=result,

@@ -46,7 +46,7 @@ async def process_agent_series(
 ) -> dict[str, object]:
     """提交 Agent 系列的视频处理 Job。"""
     payload = request or AgentSeriesProcessRequest()
-    video_ids = [item.strip() for item in payload.video_ids if item.strip()]
+    video_ids = list(dict.fromkeys(item.strip() for item in payload.video_ids if item.strip()))
     try:
         series = _find_series(container, series_id)
         target_video_ids = video_ids or [
@@ -56,28 +56,37 @@ async def process_agent_series(
         ]
         if not target_video_ids:
             raise ValueError("agent series has no pending videos")
-        submissions = []
+        known = {video.id for video in series.videos}
         for video_id in target_video_ids:
-            _find_video(container, series_id, video_id)
-            submissions.append(
-                _submit_agent_video_job(
-                    container=container,
-                    job_repository=job_repository,
-                    series_id=series_id,
-                    video_id=video_id,
-                    transcript_enhancement_enabled=payload.transcript_enhancement_enabled,
+            if video_id not in known:
+                raise LookupError(f"video not found '{series_id}/{video_id}'")
+        submissions = []
+        errors = []
+        for video_id in target_video_ids:
+            try:
+                submitted = _submit_agent_video_job(
+                    container=container, job_repository=job_repository, series_id=series_id,
+                    video_id=video_id, transcript_enhancement_enabled=payload.transcript_enhancement_enabled,
                     processing_mode=payload.processing_mode,
                 )
-            )
+            except (LookupError, ValueError, ControlPlaneConflictError) as error:
+                if not submissions:
+                    raise
+                errors.append({"video_id": video_id, "detail": str(error)})
+            else:
+                submissions.append((video_id, submitted))
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+    except ControlPlaneConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     return {
         "series_id": series_id,
         "scope": "videos",
         "video_ids": target_video_ids,
-        "status": "queued",
+        "status": "partial" if errors else "queued",
+        "errors": errors,
         "jobs": [
             {
                 "job_id": submitted.id,
@@ -86,7 +95,7 @@ async def process_agent_series(
                 "status_url": f"/api/jobs/{submitted.id}",
                 "events_url": f"/api/jobs/{submitted.id}/events",
             }
-            for video_id, submitted in zip(target_video_ids, submissions, strict=True)
+            for video_id, submitted in submissions
         ],
     }
 
@@ -130,14 +139,6 @@ def _find_series(container, series_id: str):
         if series.id == series_id:
             return series
     raise LookupError(f"series not found '{series_id}'")
-
-
-def _find_video(container, series_id: str, video_id: str):
-    series = _find_series(container, series_id)
-    for video in series.videos:
-        if video.id == video_id:
-            return video
-    raise LookupError(f"video not found '{series_id}/{video_id}'")
 
 
 def _submit_agent_video_job(

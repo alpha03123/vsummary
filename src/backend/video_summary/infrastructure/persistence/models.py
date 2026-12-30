@@ -354,6 +354,7 @@ class JobEvent(Base):
     id: Mapped[str] = mapped_column(String(26), primary_key=True)
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False, index=True)
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
     stage: Mapped[str] = mapped_column(String(64), nullable=False)
     progress: Mapped[float | None] = mapped_column(nullable=True)
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)

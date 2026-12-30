@@ -44,8 +44,10 @@ class _Workspace:
     def get_linked_series(self, _series_id):
         return None
 
-    def save_linked_series(self, series):
+    def append_linked_video(self, series, video):
+        series.videos.append(video)
         self.saved = series
+        return True
 
 
 class _Invalidator:

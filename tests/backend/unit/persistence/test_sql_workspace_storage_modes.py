@@ -24,7 +24,7 @@ class SqlWorkspaceStorageModeTests(unittest.TestCase):
             workspace_id="workspace-1",
         )
         workspace._control = Mock()
-        workspace._control.create_video.return_value = "video-1"
+        workspace._control.new_video.return_value.id = "video-1"
         return workspace, sessions
 
     def _workspace_with_media_processor(self, root: Path) -> tuple[SqlVideoWorkspace, MagicMock, Mock]:
@@ -39,7 +39,7 @@ class SqlWorkspaceStorageModeTests(unittest.TestCase):
             media_processor=media_processor,
         )
         workspace._control = Mock()
-        workspace._control.create_video.return_value = "video-1"
+        workspace._control.new_video.return_value.id = "video-1"
         return workspace, sessions, media_processor
 
     def test_external_reference_records_only_the_original_path(self) -> None:

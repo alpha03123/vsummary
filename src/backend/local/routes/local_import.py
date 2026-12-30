@@ -68,16 +68,11 @@ def relink_external_video(series_id: str, video_id: str, services: WorkspaceServ
             video_id=video_id,
             source_path=chosen_path,
         )
-        extra_count = workspace.relink_series_from_directory(
-            series_id=series_id,
-            directory=chosen_path.parent,
-            only_missing=True,
-        )
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    return {"relinked": True, "relinked_count": 1 + extra_count}
+    return {"relinked": True, "relinked_count": 1}
 
 
 @router.post("/api/series/{series_id}/relink-folder")

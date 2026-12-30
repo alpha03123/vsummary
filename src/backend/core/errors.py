@@ -24,3 +24,11 @@ class TemporaryServiceError(UserVisibleError):
     def __init__(self, code: str, message: str, *, retry_after_seconds: int = 30):
         super().__init__(code, message)
         self.retry_after_seconds = retry_after_seconds
+
+
+class NoteVersionConflict(ValueError):
+    """The note has changed since the editor opened it."""
+
+
+class SessionVersionConflict(ValueError):
+    """The conversation changed while the answer was being generated."""

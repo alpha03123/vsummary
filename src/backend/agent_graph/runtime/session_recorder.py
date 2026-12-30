@@ -9,6 +9,7 @@ from __future__ import annotations
 from backend.agent.memory.context import AgentContext
 from backend.agent.memory.messages import MemoryMessageCompactor
 from backend.agent.ports import AgentSessionStore
+from backend.agent.session.models import AgentSessionSnapshot
 from backend.agent.schemas.action_plan import AgentTurnResult, CitationReference
 from backend.agent.schemas.messages import AgentChatMessage
 
@@ -49,6 +50,7 @@ class AgentGraphSessionRecorder:
         self,
         *,
         session_id: str,
+        snapshot: AgentSessionSnapshot | None,
         context: AgentContext,
         user_message: str,
         result: dict[str, object],
@@ -69,7 +71,7 @@ class AgentGraphSessionRecorder:
         if self._session_store is None:
             return
         messages = self._build_next_memory_messages(
-            session_id=session_id,
+            snapshot=snapshot,
             user_message=user_message,
             assistant_message=turn_result.assistant_message,
             assistant_citations=turn_result.citations,
@@ -77,6 +79,7 @@ class AgentGraphSessionRecorder:
         self._session_store.append_turn(
             session_id=session_id,
             memory_key=session_id,
+            expected_snapshot=snapshot,
             context=context,
             messages=messages,
         )
@@ -93,7 +96,7 @@ class AgentGraphSessionRecorder:
     def _build_next_memory_messages(
         self,
         *,
-        session_id: str,
+        snapshot: AgentSessionSnapshot | None,
         user_message: str,
         assistant_message: str,
         assistant_citations: list[CitationReference],
@@ -113,13 +116,11 @@ class AgentGraphSessionRecorder:
             已追加并可选压缩后的 `AgentChatMessage` 列表。
         """
         messages: list[AgentChatMessage] = []
-        if self._session_store is not None:
-            snapshot = self._session_store.get_snapshot(session_id)
-            if snapshot is not None:
-                messages.extend(
-                    AgentChatMessage(role=item.role, content=item.content, citations=item.citations)
-                    for item in snapshot.messages
-                )
+        if snapshot is not None:
+            messages.extend(
+                AgentChatMessage(role=item.role, content=item.content, citations=item.citations)
+                for item in snapshot.messages
+            )
         messages.extend(
             [
                 AgentChatMessage(role="user", content=user_message),

@@ -76,25 +76,9 @@ class ResolveLinkedVideo:
         resolver = _provider_resolver(self._resolvers, provider)
         video = await resolver.resolve_single_video(ExternalUrlInfo(url=_normalize_external_url(url, provider)))
         resolved_target_series_id, series = _resolve_video_target(self._workspace, target_series_id)
-        existing = self._workspace.get_linked_series(resolved_target_series_id) or LinkedSeries(
-            series_id=resolved_target_series_id,
-            title=series.title,
-            cover_url="",
-            source_url="",
-            is_agent_managed=series.is_agent_managed,
-            videos=[],
-        )
-        if not any(item.video_id == video.video_id for item in existing.videos):
-            self._workspace.save_linked_series(
-                LinkedSeries(
-                    series_id=existing.series_id,
-                    title=existing.title,
-                    cover_url=existing.cover_url,
-                    source_url=existing.source_url,
-                    is_agent_managed=existing.is_agent_managed,
-                    videos=[*existing.videos, video],
-                )
-            )
+        target = LinkedSeries(series_id=resolved_target_series_id, title=series.title, cover_url="", source_url="",
+                              is_agent_managed=series.is_agent_managed)
+        if self._workspace.append_linked_video(target, video):
             self._invalidator.invalidate()
         return _to_video_card_dto(video)
 
@@ -247,25 +231,9 @@ class ResolveBilibiliVideo:
         series: LibrarySeriesDTO,
     ) -> LibraryVideoCardDTO:
 
-        existing = self._workspace.get_linked_series(series_id) or LinkedSeries(
-            series_id=series_id,
-            title=series.title,
-            cover_url="",
-            source_url="",
-            is_agent_managed=series.is_agent_managed,
-            videos=[],
-        )
-        if not any(item.video_id == video.video_id for item in existing.videos):
-            self._workspace.save_linked_series(
-                LinkedSeries(
-                    series_id=existing.series_id,
-                    title=existing.title,
-                    cover_url=existing.cover_url,
-                    source_url=existing.source_url,
-                    is_agent_managed=existing.is_agent_managed,
-                    videos=[*existing.videos, video],
-                )
-            )
+        target = LinkedSeries(series_id=series_id, title=series.title, cover_url="", source_url="",
+                              is_agent_managed=series.is_agent_managed)
+        if self._workspace.append_linked_video(target, video):
             self._invalidator.invalidate()
         return _to_video_card_dto(video)
 

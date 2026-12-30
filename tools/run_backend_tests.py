@@ -25,6 +25,7 @@ def main() -> int:
             options = runtime.start_and_migrate()
             env = os.environ.copy()
             env["VSUMMARY_TEST_MYSQL_URL"] = options.url
+            env["VSUMMARY_TEST_MYSQL_HOME"] = str(args.mysql_home.resolve())
             env["PYTHONPATH"] = os.pathsep.join((str(ROOT / "src"), str(ROOT)))
             return subprocess.call(
                 [sys.executable, "-m", "pytest", *(pytest_args or ["tests/backend", "-q"])],

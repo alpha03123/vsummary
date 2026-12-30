@@ -16,7 +16,7 @@ def test_updating_note_preserves_creation_time_and_persists_new_content(stored_v
     with mysql_sessions.begin() as session:
         session.execute(text("UPDATE notes SET created_at=:created WHERE id=:id"), {"id": note.id, "created": original_time})
 
-    updated = workspace.update_video_note(series_id, video_id, note.id, title=" Updated ", content=" New content ")
+    updated = workspace.update_video_note(series_id, video_id, note.id, expected_version=note.row_version, title=" Updated ", content=" New content ")
 
     assert updated.created_at == original_time.isoformat()
     reloaded = workspace.get_video_notes(series_id, video_id).notes
@@ -40,7 +40,7 @@ def test_note_and_outbox_roll_back_together(stored_video, mysql_sessions, monkey
 
     monkeypatch.setattr("backend.video_summary.infrastructure.persistence.sql_video_workspace._enqueue_outbox_event", fail_outbox)
     with pytest.raises(RuntimeError):
-        workspace.update_video_note(series_id, video_id, note.id, title="Lost", content="Must roll back")
+        workspace.update_video_note(series_id, video_id, note.id, expected_version=note.row_version, title="Lost", content="Must roll back")
     reloaded = workspace.get_video_notes(series_id, video_id).notes[0]
     assert (reloaded.title, reloaded.content) == ("Original", "Keep this")
     with mysql_sessions() as session:
@@ -54,5 +54,5 @@ def test_note_from_another_video_cannot_be_updated(stored_video, mysql_sessions)
     other_video_id = SqlControlPlaneRepository(mysql_sessions).create_video(series_id=series_id, title="Other", source_kind="local")
     with mysql_sessions.begin() as session:
         session.execute(text("INSERT INTO external_media_references (video_id,source_path) SELECT :other,source_path FROM external_media_references WHERE video_id=:video"), {"other": other_video_id, "video": video_id})
-    assert workspace.update_video_note(series_id, other_video_id, note.id, title="Wrong video", content="Wrong content") is None
+    assert workspace.update_video_note(series_id, other_video_id, note.id, expected_version=note.row_version, title="Wrong video", content="Wrong content") is None
     assert workspace.get_video_notes(series_id, video_id).notes[0].content == "Keep this"

@@ -110,6 +110,7 @@ function asNote(value, label) {
     id: asString(record.id, `${label}.id`),
     title: asString(record.title, `${label}.title`),
     content: asString(record.content, `${label}.content`),
+    rowVersion: record.row_version,
     frameWarning: asOptionalString(record.frame_warning),
     source: asString(record.source, `${label}.source`),
     createdAt: asString(record.created_at, `${label}.created_at`),

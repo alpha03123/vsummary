@@ -21,6 +21,7 @@ def test_reads_updates_and_clears_only_the_bound_workspace(mysql_sessions) -> No
     session_id = new_ulid()
     for store, content in zip(stores, ("A original", "B original")):
         store.append_turn(
+            expected_snapshot=None,
             session_id=session_id, memory_key=session_id,
             context=AgentContext(session_id=session_id),
             messages=[ChatMessage(role="user", content=content)],
@@ -29,6 +30,7 @@ def test_reads_updates_and_clears_only_the_bound_workspace(mysql_sessions) -> No
     assert stores[1].get_snapshot(session_id).messages[0].content == "B original"
 
     stores[0].append_turn(
+        expected_snapshot=stores[0].get_snapshot(session_id),
         session_id=session_id, memory_key=session_id,
         context=AgentContext(session_id=session_id),
         messages=[ChatMessage(role="user", content="A updated")],

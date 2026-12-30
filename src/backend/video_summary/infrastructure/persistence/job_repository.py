@@ -259,7 +259,7 @@ class SqlJobRepository:
             resource_id=workspace_id, operation="refresh_rag_index", status="queued",
             request_payload={"workspace_id": workspace_id}, active_key=key))
         session.flush()
-        session.add(JobEvent(id=new_ulid(), job_id=job_id, sequence=1, stage="queued", progress=0.0))
+        session.add(JobEvent(id=new_ulid(), job_id=job_id, sequence=1, status="queued", stage="queued", progress=0.0))
 
     def index_generation(self, workspace_id: str) -> str | None:
         with self._session_factory() as session:
@@ -911,9 +911,7 @@ class SqlJobRepository:
         return [
             JobEventSnapshot(
                 sequence=row.sequence,
-                # 重放历史步骤时不能把它们都标成当前终态，否则客户端会在
-                # 第一条旧事件处关闭连接，丢失后面的真实步骤和完成事件。
-                status=(row.stage if row.stage in {"queued", "retrying", "cancelling", "succeeded", "failed", "cancelled"} else "running"),
+                status=row.status,
                 stage=row.stage,
                 progress=row.progress,
                 detail=row.detail,
@@ -967,9 +965,8 @@ class SqlJobRepository:
         progress: float | None,
         detail: str | None,
     ) -> None:
-        del status
         sequence = (session.scalar(select(func.max(JobEvent.sequence)).where(JobEvent.job_id == job_id)) or 0) + 1
-        session.add(JobEvent(id=new_ulid(), job_id=job_id, sequence=sequence, stage=stage, progress=progress, detail=detail))
+        session.add(JobEvent(id=new_ulid(), job_id=job_id, sequence=sequence, status=status, stage=stage, progress=progress, detail=detail))
 
     @staticmethod
     def _owned_job(session: Session, claim: ClaimedJob, now: datetime, *, allow_cancelling: bool = False) -> Job:

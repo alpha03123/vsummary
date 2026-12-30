@@ -166,6 +166,7 @@ class AgentGraphService:
             debug_trace=debug_trace,
         )
         self._session_recorder.persist_turn(
+            snapshot=input_bundle.snapshot,
             session_id=session_id,
             context=context,
             user_message=user_message,
@@ -207,6 +208,7 @@ class AgentGraphService:
         graph_input = input_bundle.payload
         self._record_debug_input(debug_trace=debug_trace, graph_input=graph_input)
         yield from self._stream_orchestrator.stream(
+            snapshot=input_bundle.snapshot,
             session_id=session_id,
             user_message=user_message,
             context=context,

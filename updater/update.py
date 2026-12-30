@@ -202,12 +202,7 @@ def run_update(root: Path, manifest_url: str | None = None, variant: str | None 
                 messages.append(f"Runtime changed. Download and reinstall the full package: {full_url}")
                 return UpdateResult(changed=False, requires_full_package=True, messages=messages)
             prepared_deltas = _prepare_delta_chain(root, delta_chain, mirrors)
-            _apply_delta_transaction(root, prepared_deltas, installed, selected_variant)
-            installed["app_version"] = target_version
-            installed["app_files"] = _read_app_files(root)
-            installed["variant"] = selected_variant
-            _write_json(root / INSTALLED_PATH, installed)
-            _commit_transaction(root)
+            _apply_delta_transaction(root, prepared_deltas, installed, selected_variant, target_version)
             app_updated = True
             messages.append("Delta update complete.")
             messages.append("Runtime was retained.")
@@ -297,6 +292,7 @@ def prepare_update(root: Path, manifest_url: str | None = None, variant: str | N
 def apply_prepared_update(root: Path) -> UpdateResult:
     """应用已经下载并校验过的 delta，供旧进程退出后的更新器调用。"""
     root = root.resolve()
+    _recover_incomplete_transaction(root)
     plan = _read_json(root / PREPARED_UPDATE_PATH, default=None)
     if not isinstance(plan, dict):
         raise RuntimeError("Prepared update is missing.")
@@ -317,12 +313,7 @@ def apply_prepared_update(root: Path) -> UpdateResult:
         raise RuntimeError("Prepared update contains no delta files.")
 
     variant = str(plan.get("variant") or "")
-    _apply_delta_transaction(root, prepared_deltas, installed, variant)
-    installed["app_version"] = str(plan["target_version"])
-    installed["app_files"] = _read_app_files(root)
-    installed["variant"] = variant
-    _write_json(root / INSTALLED_PATH, installed)
-    _commit_transaction(root)
+    _apply_delta_transaction(root, prepared_deltas, installed, variant, str(plan["target_version"]))
     shutil.rmtree(root / STAGING_DIR, ignore_errors=True)
     return UpdateResult(changed=True, app_updated=True, messages=["Delta update complete.", "Runtime was retained."])
 
@@ -537,6 +528,7 @@ def _apply_delta_transaction(
     prepared_deltas: list[tuple[Path, dict[str, Any]]],
     installed: dict[str, Any],
     variant: str,
+    target_version: str,
 ) -> None:
     transaction_dir = root / TRANSACTION_DIR
     _reset_dir(transaction_dir)
@@ -560,6 +552,9 @@ def _apply_delta_transaction(
                 target = root / normalized_path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(stage / normalized_path, target)
+        updated = {**installed, "app_version": target_version, "app_files": _read_app_files(root), "variant": variant}
+        _write_json(root / INSTALLED_PATH, updated)
+        _commit_transaction(root)
     except Exception:
         _rollback_transaction(root)
         raise

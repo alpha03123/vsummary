@@ -90,7 +90,7 @@ class UpdateVideoNote:
         self._workspace = workspace
         self._index_refresher = index_refresher
 
-    def run(self, series_id: str, video_id: str, note_id: str, *, title: str, content: str) -> VideoNoteDTO | None:
+    def run(self, series_id: str, video_id: str, note_id: str, *, title: str, content: str, expected_version: int) -> VideoNoteDTO | None:
         """更新指定笔记并返回最新 DTO。
 
         Args:
@@ -107,6 +107,7 @@ class UpdateVideoNote:
             series_id,
             video_id,
             note_id,
+            expected_version=expected_version,
             title=title,
             content=content,
         )

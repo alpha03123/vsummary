@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from backend.core.errors import NoteVersionConflict
+
 import asyncio
 from io import BytesIO
 import logging
@@ -785,9 +787,12 @@ def update_video_note(
             series_id,
             video_id,
             note_id,
+            expected_version=request.expected_version,
             title=request.title,
             content=request.content,
         )
+    except NoteVersionConflict as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
