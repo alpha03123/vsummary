@@ -107,6 +107,8 @@ class UpdateVideoAiSummaryRequest(BaseModel):
 class UpdateVideoNoteRequest(BaseModel):
     """更新视频笔记的请求体。"""
 
+    expected_version: int
+
     title: str
     content: str
 

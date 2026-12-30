@@ -40,7 +40,7 @@ def test_delta_reuses_other_vectors_and_keeps_previous_snapshot(stored_video, my
     source=tmp_path/'source'
     SeriesRetrievalService(workspace=workspace,db_uri=str(source),embed_model=embed).refresh_all()
     original=_rows(source)
-    workspace.update_video_note(series_id,video_id,note.id,title='ALPHA',content='alpha updated')
+    workspace.update_video_note(series_id,video_id,note.id, expected_version=note.row_version,title='ALPHA',content='alpha updated')
     embed.texts.clear()
     target=tmp_path/'target'
     service=SeriesRetrievalService(workspace=workspace,db_uri=str(target),embed_model=embed)
@@ -88,11 +88,11 @@ def test_incremental_index_accepts_timed_transcript_after_text_only_notes(stored
     embed=MockEmbedding(embed_dim=32)
     source=tmp_path/'source'
     SeriesRetrievalService(workspace=workspace,db_uri=str(source),embed_model=embed).refresh_all()
-    workspace._publish_manual_content(series_id,video_id,{
+    workspace.publish_local_content(series_id,video_id,{
         'transcript':{'language':'en','source_type':'generated','duration_ms':3000,
             'segments':[{'start_ms':0,'end_ms':3000,'text':'Timed transcript'}]},
         'summary':None,
-    },'transcript_test')
+    })
     target=tmp_path/'target'
     SeriesRetrievalService(workspace=workspace,db_uri=str(target),embed_model=embed).refresh_incremental(source,[
         {'action':'upsert_video','series_id':series_id,'video_id':video_id}])

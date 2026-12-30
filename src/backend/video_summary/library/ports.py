@@ -174,6 +174,7 @@ class VideoNotesStore(Protocol):
         *,
         title: str,
         content: str,
+        expected_version: int,
     ) -> VideoNoteDTO | None:
         """更新一条已存在的笔记；笔记不存在时返回 `None`。"""
 
@@ -298,6 +299,9 @@ class LinkedSeriesStore(Protocol):
     链接型系列在本地只有「元数据 + 解析结果」没有真实文件，
     因此与本地视频的存储路径完全分离。
     """
+
+    def append_linked_video(self, series: LinkedSeries, video: LinkedVideo) -> bool:
+        """在系列锁内追加视频，返回是否新增。"""
 
     def save_linked_series(self, series: LinkedSeries) -> LinkedSeries:
         """保存一个链接型系列；返回实际持久化的系列标识。"""

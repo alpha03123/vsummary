@@ -440,6 +440,7 @@ class SeriesScopeContractTests(unittest.TestCase):
         recorder = AgentGraphSessionRecorder(session_store=store)
 
         recorder.persist_turn(
+            snapshot=None,
             session_id="series|series-1",
             context=AgentContext(
                 session_id="series|series-1",
@@ -529,6 +530,7 @@ class SeriesScopeContractTests(unittest.TestCase):
         )
 
         recorder.persist_turn(
+            snapshot=store.get_snapshot(session_id),
             session_id=session_id,
             context=AgentContext(
                 session_id=session_id,
@@ -554,6 +556,7 @@ class SeriesScopeContractTests(unittest.TestCase):
         recorder = AgentGraphSessionRecorder(session_store=store)
 
         recorder.persist_turn(
+            snapshot=store.get_snapshot(session_id),
             session_id=session_id,
             context=AgentContext(
                 session_id=session_id,

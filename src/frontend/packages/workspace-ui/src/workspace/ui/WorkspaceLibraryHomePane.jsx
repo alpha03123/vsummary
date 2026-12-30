@@ -38,7 +38,8 @@ function useActiveVideoJobs(enabled, onJobFinished) {
           const active = (result?.items ?? []).filter((job) => job.resource?.type === "video"
             && (QUEUED_JOB_STATUSES.has(job.status) || RUNNING_JOB_STATUSES.has(job.status)));
           const ids = new Set(active.map((job) => job.job_id));
-          if ([...previous].some((id) => !ids.has(id))) finishedRef.current?.();
+          if ([...previous].some((id) => !ids.has(id))) await finishedRef.current?.();
+          if (cancelled) return;
           previous = ids;
           setJobs(active);
           if (active.length) delay = 5000;

@@ -382,6 +382,7 @@ class VideoNoteResponse(BaseModel):
     source: str
     created_at: str
     updated_at: str
+    row_version: int
     frame_warning: str | None = None
 
     @classmethod
@@ -401,6 +402,7 @@ class VideoNoteResponse(BaseModel):
             source=note.source,
             created_at=note.created_at,
             updated_at=note.updated_at,
+            row_version=note.row_version,
             frame_warning=note.frame_warning,
         )
 

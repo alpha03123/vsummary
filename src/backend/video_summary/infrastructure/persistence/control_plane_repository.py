@@ -249,24 +249,29 @@ class SqlControlPlaneRepository:
         external_source_id: str | None = None,
         duration_ms: int | None = None,
     ) -> str:
+        video = self.new_video(series_id=series_id, title=title, source_kind=source_kind,
+                               external_source_id=external_source_id, duration_ms=duration_ms)
+        video_id = video.id
+        with self._session_factory.begin() as session:
+            session.add(video)
+        return video_id
+
+    @staticmethod
+    def new_video(
+        *,
+        series_id: str,
+        title: str,
+        source_kind: str,
+        external_source_id: str | None = None,
+        duration_ms: int | None = None,
+    ) -> Video:
         _require_text(series_id, field_name="series_id")
         _require_text(title, field_name="video title")
         _require_text(source_kind, field_name="source_kind")
         if duration_ms is not None and duration_ms < 0:
             raise ValueError("Video duration cannot be negative.")
-        video_id = new_ulid()
-        with self._session_factory.begin() as session:
-            session.add(
-                Video(
-                    id=video_id,
-                    series_id=series_id,
-                    title=title.strip(),
-                    source_kind=source_kind,
-                    external_source_id=external_source_id,
-                    duration_ms=duration_ms,
-                )
-            )
-        return video_id
+        return Video(id=new_ulid(), series_id=series_id, title=title.strip(), source_kind=source_kind,
+                     external_source_id=external_source_id, duration_ms=duration_ms)
 
     def submit_job(
         self,
@@ -343,6 +348,7 @@ class SqlControlPlaneRepository:
                         id=new_ulid(),
                         job_id=job_id,
                         sequence=1,
+                        status="queued",
                         stage="queued",
                         progress=0.0,
                         detail="任务已进入队列",

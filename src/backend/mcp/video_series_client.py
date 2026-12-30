@@ -13,7 +13,6 @@ import httpx
 
 SERIES_EXPORT_KINDS = {"summary", "transcript", "mixed", "knowledge-cards", "notes", "srt"}
 PROCESS_POLL_INTERVAL_SECONDS = 1.0
-PROCESS_TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
 EXPORT_INLINE_LIMIT_CHARS = 3000
 EXPORT_PREVIEW_CHARS = 2000
 EXPORT_RESOURCE_SCHEME = "vsummary://exports"
@@ -147,15 +146,7 @@ class VideoSeriesBackendClient:
         if processing_mode not in {"summary", "transcript"}:
             raise ValueError(f"unsupported processing mode: {processing_mode}")
         normalized_video_ids = _normalized_ids(video_ids or [])
-        if wait:
-            return await self._process_series_waiting(
-                series_id=series_id,
-                video_ids=normalized_video_ids,
-                run_id=run_id,
-                transcript_enhancement_enabled=transcript_enhancement_enabled,
-                processing_mode=processing_mode,
-            )
-        return await self._request_json(
+        scheduled = await self._request_json(
             "POST",
             f"/api/agent/series/{self._path_segment(series_id)}/process",
             json={
@@ -165,6 +156,10 @@ class VideoSeriesBackendClient:
                 "processing_mode": processing_mode,
             },
         )
+
+        if not wait:
+            return scheduled
+        return await self._wait_for_series_jobs(series_id, scheduled, processing_mode)
 
     async def get_series_status(self, series_id: str, video_ids: list[str] | None = None, processing_mode: str = "summary") -> dict[str, Any]:
         self._require_series_id(series_id)
@@ -344,37 +339,31 @@ class VideoSeriesBackendClient:
             f"/api/series/{self._path_segment(series_id)}",
         )
 
-    async def _process_series_waiting(
-        self,
-        *,
-        series_id: str,
-        video_ids: list[str],
-        run_id: str | None,
-        transcript_enhancement_enabled: bool | None,
-        processing_mode: str,
+    async def _wait_for_series_jobs(
+        self, series_id: str, scheduled: dict[str, Any], processing_mode: str,
     ) -> dict[str, Any]:
-        scheduled = await self._request_json(
-            "POST",
-            f"/api/agent/series/{self._path_segment(series_id)}/process",
-            json={
-                "video_ids": video_ids,
-                "run_id": run_id,
-                "transcript_enhancement_enabled": transcript_enhancement_enabled,
-                "processing_mode": processing_mode,
-            },
-        )
-        while True:
-            status = await self.get_series_status(series_id, video_ids=video_ids, processing_mode=processing_mode)
-            if status["overall_status"] in PROCESS_TERMINAL_STATUSES:
-                return {
-                    "status": status["overall_status"],
-                    "series_id": series_id,
-                    "scope": scheduled.get("scope", "series"),
-                    "video_ids": video_ids,
-                    "scheduled": scheduled,
-                    "result": status,
-                }
-            await asyncio.sleep(PROCESS_POLL_INTERVAL_SECONDS)
+        pending = {job["job_id"] for job in scheduled["jobs"]}
+        if not pending:
+            raise RuntimeError("Series submission returned no job IDs.")
+        results = {}
+        while pending:
+            for job_id in tuple(pending):
+                job = await self._request_json("GET", f"/api/jobs/{self._path_segment(job_id)}")
+                if job["status"] in {"succeeded", "failed", "cancelled"}:
+                    results[job_id] = job
+                    pending.remove(job_id)
+            if pending:
+                await asyncio.sleep(PROCESS_POLL_INTERVAL_SECONDS)
+        states = {job["status"] for job in results.values()}
+        outcome = ("failed" if "failed" in states or scheduled.get("errors") else
+                   "cancelled" if "cancelled" in states else "completed")
+        status = await self.get_series_status(series_id, video_ids=scheduled["video_ids"], processing_mode=processing_mode)
+        status.update(overall_status=outcome, jobs=list(results.values()),
+                      completed_count=sum(job["status"] == "succeeded" for job in results.values()))
+        return {
+            "status": outcome, "series_id": series_id, "scope": scheduled["scope"],
+            "video_ids": scheduled["video_ids"], "scheduled": scheduled, "result": status,
+        }
 
     async def _get_series(self, series_id: str) -> dict[str, Any]:
         library = await self._request_json("GET", "/api/videos")
@@ -558,15 +547,15 @@ def _snapshot_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _overall_status(series_generation: dict[str, Any], videos: list[dict[str, Any]], completion_field: str = "processed") -> str:
-    if videos and all(video[completion_field] for video in videos):
-        return "completed"
     video_statuses = {video["generation"]["status"] for video in videos}
-    if video_statuses & {"running", "processing", "downloading", "transcribing", "summarizing"}:
+    if video_statuses & {"running", "processing", "queued", "retrying", "cancelling", "downloading", "transcribing", "summarizing"}:
         return "processing"
     if video_statuses & {"failed"}:
         return "failed"
     if video_statuses & {"cancelled"}:
         return "cancelled"
+    if videos and all(video[completion_field] for video in videos):
+        return "completed"
     series_status = _snapshot_payload(series_generation)["status"]
     if series_status == "completed" and videos:
         return "pending"

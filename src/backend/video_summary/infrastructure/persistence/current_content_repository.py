@@ -98,34 +98,7 @@ class SqlCurrentContentRepository:
             require_execution_lease(session, job.workspace_id)
 
             payload = staged.payload
-            _validate_payload(payload)
-            version = video.content_version + 1
-            _replace_current_content(session, video_id=video.id, content_version=version, payload=payload)
-            # Cards and mindmaps depend on transcript/summary content. A newly
-            # published content set invalidates them atomically with the switch.
-            session.execute(delete(KnowledgeCard).where(KnowledgeCard.video_id == video.id))
-            session.execute(delete(KnowledgeCardSet).where(KnowledgeCardSet.video_id == video.id))
-            session.execute(delete(Mindmap).where(Mindmap.video_id == video.id))
-            session.execute(delete(StudyPlan).where(StudyPlan.video_id == video.id))
-            video.content_version = version
-            state = session.get(VideoContentState, video.id)
-            if state is None:
-                session.add(
-                    VideoContentState(
-                        video_id=video.id,
-                        content_version=version,
-                        transcript_version=version,
-                        summary_version=version if payload["summary"] is not None else 0,
-                        cards_version=0,
-                        mindmap_version=0,
-                    )
-                )
-            else:
-                state.content_version = version
-                state.transcript_version = version
-                state.summary_version = version if payload["summary"] is not None else 0
-                state.cards_version = 0
-                state.mindmap_version = 0
+            version = publish_content(session, job.workspace_id, video, payload)
             job.result_content_version = version
             staged.state = "published"
             if finish_job:
@@ -155,23 +128,57 @@ class SqlCurrentContentRepository:
                         id=new_ulid(),
                         job_id=job.id,
                         sequence=sequence,
+                        status="succeeded",
                         stage="succeeded",
                         progress=100.0,
                         detail="生成内容已保存",
                     )
                 )
-            session.add(
-                OutboxEvent(
-                    id=new_ulid(),
-                    workspace_id=job.workspace_id,
-                    aggregate_type="video_content",
-                    aggregate_id=video.id,
-                    event_type="content_published",
-                    payload={"video_id": video.id, "content_version": version},
-                    attempt_count=0,
-                )
-            )
             return PublishedContent(video_id=video.id, content_version=version)
+
+
+def publish_content(session: Session, workspace_id: str, video: Video, payload: dict[str, Any]) -> int:
+    """Publish while the caller holds the video row lock and transaction."""
+    _validate_payload(payload)
+    version = video.content_version + 1
+    _replace_current_content(session, video_id=video.id, content_version=version, payload=payload)
+    # Cards and mindmaps depend on transcript/summary content. A newly
+    # published content set invalidates them atomically with the switch.
+    session.execute(delete(KnowledgeCard).where(KnowledgeCard.video_id == video.id))
+    session.execute(delete(KnowledgeCardSet).where(KnowledgeCardSet.video_id == video.id))
+    session.execute(delete(Mindmap).where(Mindmap.video_id == video.id))
+    session.execute(delete(StudyPlan).where(StudyPlan.video_id == video.id))
+    video.content_version = version
+    state = session.get(VideoContentState, video.id)
+    if state is None:
+        session.add(
+            VideoContentState(
+                video_id=video.id,
+                content_version=version,
+                transcript_version=version,
+                summary_version=version if payload["summary"] is not None else 0,
+                cards_version=0,
+                mindmap_version=0,
+            )
+        )
+    else:
+        state.content_version = version
+        state.transcript_version = version
+        state.summary_version = version if payload["summary"] is not None else 0
+        state.cards_version = 0
+        state.mindmap_version = 0
+    session.add(
+        OutboxEvent(
+            id=new_ulid(),
+            workspace_id=workspace_id,
+            aggregate_type="video_content",
+            aggregate_id=video.id,
+            event_type="content_published",
+            payload={"video_id": video.id, "content_version": version},
+            attempt_count=0,
+        )
+    )
+    return version
 
 
 def _require_owned_job(

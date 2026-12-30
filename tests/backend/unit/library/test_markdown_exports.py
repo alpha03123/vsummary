@@ -24,8 +24,8 @@ class MarkdownExportTests(unittest.TestCase):
         self.assertIn("# 第一讲 转写稿\n", markdown)
         self.assertIn("- 语言：zh\n", markdown)
         self.assertIn("- 时长：01:05\n", markdown)
-        self.assertIn("### 00:00 - 00:03\n开场介绍\n", markdown)
-        self.assertIn("### 00:03 - 01:05\n进入主题\n", markdown)
+        self.assertIn("### 00:00 - 00:03.500\n开场介绍\n", markdown)
+        self.assertIn("### 00:03.500 - 01:05\n进入主题\n", markdown)
 
     def test_rejects_invalid_transcript_payload(self) -> None:
         with self.assertRaisesRegex(ValueError, "segments 必须是数组"):

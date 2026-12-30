@@ -21,14 +21,14 @@ def test_note_crud_without_source_media(stored_video):
     created = client.post(url,json={"title":"Note","content":"Original","source":"manual"})
     assert created.status_code == 200
     note_id = created.json()["id"]
-    updated = client.put(f"{url}/{note_id}",json={"title":"Updated","content":"New content [[IMG:1]]"})
+    updated = client.put(f"{url}/{note_id}",json={"expected_version":created.json()["row_version"],"title":"Updated","content":"New content [[IMG:1]]"})
     assert updated.status_code == 200
     assert updated.json()["content"] == "New content [[IMG:1]]"
     assert "找不到原视频" in updated.json()["frame_warning"]
     assert client.get(url).json()["notes"][0]["content"] == "New content [[IMG:1]]"
     assert client.delete(f"{url}/{note_id}").status_code == 200
     assert client.get(url).json()["notes"] == []
-    assert client.put(f"{url}/{note_id}",json={"title":"Missing","content":"Cannot revive"}).status_code == 404
+    assert client.put(f"{url}/{note_id}",json={"expected_version":updated.json()["row_version"],"title":"Missing","content":"Cannot revive"}).status_code == 404
 
 
 def test_manual_frames_are_reused_across_edits_and_summary_refresh(stored_video, monkeypatch):
@@ -58,7 +58,7 @@ def test_manual_frames_are_reused_across_edits_and_summary_refresh(stored_video,
     note_id = created.json()["id"]
     url = f"{base}/notes/{note_id}"
     edited = content + " [[IMG:125]]"
-    response = client.put(url, json={"title": "光线", "content": edited})
+    response = client.put(url, json={"expected_version": created.json()["row_version"], "title": "光线", "content": edited})
     assert response.status_code == 200 and not response.json()["frame_warning"]
     assert calls == [62.125, 125]
     global_note = client.get(f"/api/series/{series_id}/notes").json()["videos"][0]["notes"][0]
@@ -71,7 +71,7 @@ def test_manual_frames_are_reused_across_edits_and_summary_refresh(stored_video,
     workspace.clear_generated_artifacts(video_id)
     workspace.get_video_source(series_id, video_id).source_path.unlink()
     assert client.get(base + "/frames/62.125.jpg").content == b"frame 62.125"
-    assert not client.put(url, json={"title": "光线", "content": edited}).json()["frame_warning"]
+    assert not client.put(url, json={"expected_version": response.json()["row_version"], "title": "光线", "content": edited}).json()["frame_warning"]
     exported = client.get(base + "/exports/notes.md")
     assert exported.status_code == 200
     indexed = workspace.get_rag_documents(series_id, video_id)[0]

@@ -26,10 +26,11 @@ async function refreshCompletedVideoContent({ seriesId, videoId, dispatch }) {
     loadWorkspaceLibrary(),
     loadVideoTools(seriesId, videoId),
   ]);
-  const aiSummary = tools.aiSummary?.generated
-    ? await loadVideoAiSummary(seriesId, videoId)
-    : null;
-  dispatch({ type: "video_generation_content_refreshed", seriesId, videoId, library, tools, aiSummary });
+  const [summary, aiSummary] = await Promise.all([
+    tools.overview?.generated ? loadVideoSummary(seriesId, videoId) : null,
+    tools.aiSummary?.generated ? loadVideoAiSummary(seriesId, videoId) : null,
+  ]);
+  dispatch({ type: "video_generation_content_refreshed", seriesId, videoId, library, tools, summary, aiSummary });
 }
 
 function ensureVideoGenerationSubscription({ seriesId, videoId, jobId, dispatch }) {
@@ -53,7 +54,9 @@ function ensureVideoGenerationSubscription({ seriesId, videoId, jobId, dispatch 
       clearGenerationSubscription(taskKey);
     }
     if (snapshot.status === "completed") {
-      refreshCompletedVideoContent({ seriesId, videoId, dispatch }).catch(() => {});
+      refreshCompletedVideoContent({ seriesId, videoId, dispatch }).catch((error) => {
+        dispatch({ type: "content_refresh_failed", message: error.message });
+      });
     }
     if (snapshot.status === "failed" && snapshot.error) {
       dispatch({ type: "load_failed", message: snapshot.error });

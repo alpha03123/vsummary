@@ -10,7 +10,8 @@ from uuid import uuid4
 
 from backend.core.citations import CitationReference
 from backend.core.preferences import current_preferences
-from backend.video_summary.domain.models import ManualTranscriptInput
+from backend.video_summary.domain.models import ManualTranscriptInput, Transcript, TranscriptSegment
+from backend.video_summary.library.subtitle_exports import render_srt
 from backend.video_summary.generation.ports import ProgressReporter
 from backend.video_summary.infrastructure.persistence.sql_video_workspace import SqlVideoWorkspace
 from backend.video_summary.infrastructure.video_summary_workflow import ConfiguredVideoSummaryWorkflow
@@ -49,6 +50,17 @@ class SqlBackedVideoSummaryGenerator:
         if ai_summary_template is None:
             # Jobs that do not name a style (imports, series batches, linked videos) follow the user's choice.
             ai_summary_template = str((current_preferences() or {}).get("ai_summary_template") or "general")
+        current = self._workspace.generation_input(series_id, video_id)
+        source_type = "manual_srt" if manual_transcript is not None else "generated"
+        if manual_transcript is None and use_saved_manual_transcript and current:
+            saved = current["transcript"]
+            if saved["source_type"] in {"manual_srt", "edited"}:
+                source_type = saved["source_type"]
+                segments = [TranscriptSegment(item["start_ms"] / 1000, item["end_ms"] / 1000, item["text"])
+                            for item in saved["segments"]]
+                manual_transcript = ManualTranscriptInput(
+                    transcript=Transcript(language=saved["language"], segments=segments),
+                    raw_srt=render_srt(segments), filename="transcript.srt")
         output_dir = self._temp_root / "generation" / video_id / uuid4().hex
         cache_dir = self._workspace.cache_root / "generation-stages" / video_id
         try:
@@ -67,7 +79,7 @@ class SqlBackedVideoSummaryGenerator:
             payload = {
                 "transcript": {
                     "language": str(transcript.get("language") or "und"),
-                    "source_type": "generated",
+                    "source_type": source_type,
                     "duration_ms": round(float(transcript.get("duration_seconds") or 0) * 1000),
                     "segments": [
                         {"start_ms": round(float(item["start_seconds"]) * 1000), "end_ms": round(float(item["end_seconds"]) * 1000), "text": str(item["text"])}
@@ -81,8 +93,10 @@ class SqlBackedVideoSummaryGenerator:
                     "chapters": _chapters(summary),
                 },
             }
+            if processing_mode == "transcript" and current:
+                payload["summary"] = current["summary"]
             if job_id is None:
-                self._workspace._publish_manual_content(series_id, video_id, payload, "generate")
+                self._workspace.publish_local_content(series_id, video_id, payload, replace_screenshots=processing_mode == "summary")
             else:
                 if not worker_id or not lease_token:
                     raise ValueError("Worker-owned generation requires worker_id and lease_token.")
@@ -93,6 +107,7 @@ class SqlBackedVideoSummaryGenerator:
                     worker_id=worker_id,
                     lease_token=lease_token,
                     payload=payload,
+                    replace_screenshots=processing_mode == "summary",
                 )
             for image in (output_dir / "screenshots").glob("*.jpg") if (output_dir / "screenshots").is_dir() else []:
                 self._workspace.save_binary_artifact(video_id=video_id, kind="screenshot", source_path=image)
