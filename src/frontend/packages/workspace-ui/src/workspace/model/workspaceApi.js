@@ -396,7 +396,7 @@ async function clearAgentSession(sessionId, context) {
 }
 
 async function streamAgentChat(sessionId, message, context, listener, { signal } = {}) {
-  const response = await transport.fetch("/api/agent/chat/stream", {
+  return transport.fetch("/api/agent/chat/stream", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -407,7 +407,10 @@ async function streamAgentChat(sessionId, message, context, listener, { signal }
       context: context ?? null,
     }),
     signal,
-  });
+  }, response => readChatStream(response, listener));
+}
+
+async function readChatStream(response, listener) {
   if (!response.ok) {
     let detail = "";
     try {
